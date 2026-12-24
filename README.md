@@ -100,3 +100,4 @@ TEST_DB_ADDR=127.0.0.1:13306 DB_PASSWORD=tsunagu_local go test ./...
 - [仕様書](docs/spec.md)
 - [設計の記録](docs/decisions.md)
 - [判定の精度](docs/accuracy.md)
+- [AIレビューの記録](docs/review.md)

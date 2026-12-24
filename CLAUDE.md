@@ -12,5 +12,7 @@
 ```bash
 docker compose up --build -d --wait   # 起動
 cd backend && go vet ./... && go test ./...
+# DBを使うテスト（起動中のDBに専用テナントで接続し、終了時に削除する）
+cd backend && TEST_DB_ADDR=127.0.0.1:13306 DB_PASSWORD=tsunagu_local go test ./internal/store
 cd frontend && npm run build          # 型検査とビルド
 ```

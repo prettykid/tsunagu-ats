@@ -107,11 +107,8 @@ dd {
   font-size: 22px;
   font-weight: 700;
 }
-.warning,
-.error {
-  color: var(--danger);
-}
 .warning {
+  color: var(--danger);
   margin-bottom: 12px;
 }
 </style>

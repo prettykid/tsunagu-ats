@@ -50,3 +50,12 @@ p {
 .muted {
   color: var(--muted);
 }
+
+.error {
+  margin-bottom: 16px;
+  color: var(--danger);
+}
+
+main a {
+  color: var(--el-color-primary);
+}

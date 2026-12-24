@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
+
+const route = useRoute()
 const menu = [
   { to: '/jobs', label: '求人一覧' },
   { to: '/applicants', label: '応募者一覧' },
@@ -11,7 +14,9 @@ const menu = [
     <aside>
       <RouterLink to="/" class="brand">Tsunagu ATS</RouterLink>
       <nav aria-label="メインメニュー">
-        <RouterLink v-for="m in menu" :key="m.to" :to="m.to" active-class="active">{{ m.label }}</RouterLink>
+        <RouterLink v-for="m in menu" :key="m.to" :to="m.to" :class="{ active: route.path.startsWith(m.to) }">
+          {{ m.label }}
+        </RouterLink>
       </nav>
     </aside>
     <main><RouterView /></main>

@@ -22,6 +22,12 @@ type Store interface {
 	Ping(ctx context.Context) error
 	Summary(ctx context.Context, tenantID int64) (store.Summary, error)
 	Reset(ctx context.Context, tenantID int64, data demo.Data) error
+
+	ListJobs(ctx context.Context, tenantID int64) ([]store.Job, error)
+	GetJob(ctx context.Context, tenantID, jobID int64) (store.JobDetail, error)
+	CreateJob(ctx context.Context, tenantID int64, in store.JobInput) (int64, error)
+	UpdateJob(ctx context.Context, tenantID, jobID int64, in store.JobInput) error
+	DeleteJob(ctx context.Context, tenantID, jobID int64) error
 }
 
 type handler struct {
@@ -41,6 +47,11 @@ func New(s Store, demoMode bool) *echo.Echo {
 	api.GET("/health", h.health)
 	api.GET("/summary", h.summary)
 	api.POST("/demo/reset", h.resetDemo)
+	api.GET("/jobs", h.listJobs)
+	api.POST("/jobs", h.createJob)
+	api.GET("/jobs/:id", h.getJob)
+	api.PUT("/jobs/:id", h.updateJob)
+	api.DELETE("/jobs/:id", h.deleteJob)
 	return e
 }
 

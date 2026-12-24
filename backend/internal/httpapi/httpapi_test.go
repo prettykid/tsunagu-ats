@@ -12,6 +12,7 @@ import (
 )
 
 type fakeStore struct {
+	Store
 	err    error
 	resets int
 }

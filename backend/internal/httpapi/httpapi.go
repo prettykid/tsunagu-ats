@@ -27,11 +27,19 @@ type Store interface {
 	ListJobs(ctx context.Context, tenantID int64) ([]store.Job, error)
 	GetJob(ctx context.Context, tenantID, jobID int64) (store.JobDetail, error)
 	CreateJob(ctx context.Context, tenantID int64, in store.JobInput) (int64, error)
-	UpdateJob(ctx context.Context, tenantID, jobID int64, in store.JobInput) error
-	DeleteJob(ctx context.Context, tenantID, jobID int64) error
+	SetMustRequirements(ctx context.Context, tenantID, jobID int64, must map[int64]bool) error
+	SetJobStatus(ctx context.Context, tenantID, jobID int64, status string) error
 
 	PoolCandidates(ctx context.Context, tenantID, jobID int64) ([]simulator.Candidate, error)
 	AddToSelection(ctx context.Context, tenantID, jobID, candidateID int64) error
+
+	ListApplications(ctx context.Context, tenantID int64) ([]store.ApplicationRow, error)
+	GetCandidate(ctx context.Context, tenantID, candidateID int64) (store.CandidateDetail, error)
+	ConfirmCandidate(ctx context.Context, tenantID, candidateID int64, p store.Profile) error
+	ChangeStatus(ctx context.Context, tenantID, applicationID int64, status, reason string) (int64, error)
+	ListPool(ctx context.Context, tenantID int64) ([]store.PoolMember, error)
+	ListExcluded(ctx context.Context, tenantID int64) ([]store.PoolMember, error)
+	RemoveFromPool(ctx context.Context, tenantID, candidateID int64) error
 }
 
 type handler struct {
@@ -54,10 +62,17 @@ func New(s Store, demoMode bool) *echo.Echo {
 	api.GET("/jobs", h.listJobs)
 	api.POST("/jobs", h.createJob)
 	api.GET("/jobs/:id", h.getJob)
-	api.PUT("/jobs/:id", h.updateJob)
-	api.DELETE("/jobs/:id", h.deleteJob)
+	api.PATCH("/jobs/:id", h.changeJobStatus)
+	api.PUT("/jobs/:id/must-requirements", h.setMustRequirements)
 	api.POST("/jobs/:id/simulate", h.simulate)
 	api.POST("/jobs/:id/applications", h.addToSelection)
+	api.GET("/candidates", h.listCandidates)
+	api.GET("/candidates/:id", h.getCandidate)
+	api.PUT("/candidates/:id", h.confirmCandidate)
+	api.PATCH("/applications/:id", h.changeStatus)
+	api.GET("/talent-pool", h.listPool)
+	api.GET("/excluded", h.listExcluded)
+	api.DELETE("/talent-pool/:id", h.removeFromPool)
 	return e
 }
 

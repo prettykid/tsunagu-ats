@@ -32,8 +32,8 @@ func TestRun(t *testing.T) {
 	if want := (Count{1, 2, 3}); r.Current != want || r.Simulated != want {
 		t.Errorf("変更なし: %+v / %+v", r.Current, r.Simulated)
 	}
-	if r.Unevaluated != 2 {
-		t.Errorf("未照合 = %d", r.Unevaluated)
+	if len(r.Unevaluated) != 2 {
+		t.Errorf("未照合 = %+v", r.Unevaluated)
 	}
 	for i, want := range []int{2, 2, 3} {
 		e := r.Requirements[i]

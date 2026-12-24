@@ -69,8 +69,13 @@ onMounted(load)
     <dl>
       <div><dt>求人</dt><dd>{{ summary.jobs }}件</dd></div>
       <div><dt>応募者</dt><dd>{{ summary.candidates }}名</dd></div>
+    </dl>
+    <h3>応募者{{ summary.candidates }}名の現在の状況</h3>
+    <dl>
       <div><dt>選考中</dt><dd>{{ summary.inProgress }}名</dd></div>
+      <div><dt>内定</dt><dd>{{ summary.offered }}名</dd></div>
       <div><dt>タレントプール</dt><dd>{{ summary.talentPool }}名</dd></div>
+      <div><dt>プール対象外</dt><dd>{{ summary.excluded }}名</dd></div>
     </dl>
     <template v-if="summary.demoMode">
       <p class="muted">架空の求人・応募者・判定結果を読み込みます。APIキーがなくても試せます。</p>
@@ -91,6 +96,10 @@ onMounted(load)
   margin: 28px 0;
   padding: 0;
   list-style: none;
+}
+h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
 }
 dl {
   display: flex;

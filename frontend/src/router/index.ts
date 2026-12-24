@@ -1,8 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import ApplicantsPage from '../pages/ApplicantsPage.vue'
+import CandidatePage from '../pages/CandidatePage.vue'
+import ExcludedPage from '../pages/ExcludedPage.vue'
 import HomePage from '../pages/HomePage.vue'
 import JobDetailPage from '../pages/JobDetailPage.vue'
 import JobsPage from '../pages/JobsPage.vue'
-import PendingPage from '../pages/PendingPage.vue'
+import NotFoundPage from '../pages/NotFoundPage.vue'
+import TalentPoolPage from '../pages/TalentPoolPage.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -10,8 +14,18 @@ export const router = createRouter({
     { path: '/', component: HomePage },
     { path: '/jobs', component: JobsPage },
     { path: '/jobs/:id(\\d+)', component: JobDetailPage, props: (route) => ({ id: Number(route.params.id) }) },
-    { path: '/applicants', component: PendingPage, props: { title: '応募者' } },
-    { path: '/talent-pool', component: PendingPage, props: { title: 'タレントプール' } },
-    { path: '/:path(.*)*', component: PendingPage, props: { title: 'ページが見つかりません', notFound: true } },
+    { path: '/applicants', component: ApplicantsPage },
+    {
+      path: '/candidates/:id(\\d+)',
+      component: CandidatePage,
+      props: (route) => ({
+        id: Number(route.params.id),
+        from: route.query.from,
+        jobId: Number(route.query.jobId) || undefined,
+      }),
+    },
+    { path: '/talent-pool', component: TalentPoolPage },
+    { path: '/excluded', component: ExcludedPage },
+    { path: '/:path(.*)*', component: NotFoundPage },
   ],
 })

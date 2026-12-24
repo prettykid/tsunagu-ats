@@ -70,24 +70,20 @@ func (s *Store) countMatches(t *testing.T, jobID int64) (results, items int) {
 	return
 }
 
-func input(d JobDetail) JobInput {
-	return JobInput{d.Title, d.Description, d.Status, append([]Requirement{}, d.Requirements...)}
-}
-
 func TestGetJob(t *testing.T) {
 	s, ctx := openTestStore(t)
 	d := findJob(t, s, ctx, "シニアバックエンドエンジニア")
 	if d.ActiveCount != 2 || len(d.Requirements) != 4 || len(d.Applicants) != 2 {
 		t.Fatalf("想定外の内容: %+v", d)
 	}
-	if a := d.Applicants[1]; a.Name != "伊藤 サンプル" || a.MustMet == nil || *a.MustMet != 2 {
+	if a := d.Applicants[1]; a.Name != "伊藤 航" || a.MustMet == nil || *a.MustMet != 2 {
 		t.Errorf("充足数が違う: %+v", a)
 	}
 }
 
 func TestCreateJobLimitUnderConcurrency(t *testing.T) {
-	s, ctx := openTestStore(t) // サンプルの求人は3件
-	in := JobInput{"追加", "", "open", []Requirement{{Kind: "must", Text: "要件"}}}
+	s, ctx := openTestStore(t) // 募集中の求人は2件
+	in := JobInput{"追加", "", []Requirement{{Kind: "must", Text: "要件"}}}
 	var wg sync.WaitGroup
 	errs := make([]error, 6)
 	for i := range errs {
@@ -106,70 +102,46 @@ func TestCreateJobLimitUnderConcurrency(t *testing.T) {
 			t.Errorf("想定外のエラー: %v", err)
 		}
 	}
-	if created != 2 {
+	if created != 3 {
 		t.Errorf("登録できた件数 = %d", created)
 	}
 }
 
-func TestUpdateJobMatches(t *testing.T) {
+func TestSetMustRequirements(t *testing.T) {
 	const title = "シニアバックエンドエンジニア"
-	tests := []struct {
-		name           string
-		edit           func(*JobInput)
-		results, items int
-	}{
-		{"必須を歓迎に変更しても判定を残す", func(in *JobInput) { in.Requirements[2].Kind = "want" }, 14, 56},
-		{"要件を削除すると、その判定だけ消す", func(in *JobInput) { in.Requirements = in.Requirements[:3] }, 14, 42},
-		{"要件の文章を変えると判定を破棄する", func(in *JobInput) { in.Requirements[0].Text = "Goでの開発5年以上" }, 0, 0},
-		{"要件を追加すると判定を破棄する", func(in *JobInput) {
-			in.Requirements = append(in.Requirements, Requirement{Kind: "want", Text: "英語"})
-		}, 0, 0},
+	s, ctx := openTestStore(t)
+	d := findJob(t, s, ctx, title)
+	r0, i0 := s.countMatches(t, d.ID)
+	must := map[int64]bool{d.Requirements[0].ID: true, d.Requirements[3].ID: true}
+	if err := s.SetMustRequirements(ctx, testTenant, d.ID, must); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s, ctx := openTestStore(t)
-			d := findJob(t, s, ctx, title)
-			in := input(d)
-			tt.edit(&in)
-			if err := s.UpdateJob(ctx, testTenant, d.ID, in); err != nil {
-				t.Fatal(err)
-			}
-			if r, i := s.countMatches(t, d.ID); r != tt.results || i != tt.items {
-				t.Errorf("判定 %d 件, 項目 %d 件", r, i)
-			}
-			got := findJob(t, s, ctx, title).Requirements
-			if len(got) != len(in.Requirements) {
-				t.Fatalf("要件数 = %d", len(got))
-			}
-			for i, r := range got {
-				if r.Text != in.Requirements[i].Text || r.Kind != in.Requirements[i].Kind {
-					t.Errorf("要件 %d = %+v", i, r)
-				}
-			}
-		})
+	for i, want := range []string{"must", "want", "want", "must"} {
+		if got := findJob(t, s, ctx, title).Requirements[i]; got.Kind != want || got.ID != d.Requirements[i].ID || got.Text != d.Requirements[i].Text {
+			t.Errorf("要件 %d = %+v", i, got)
+		}
+	}
+	if r, i := s.countMatches(t, d.ID); r != r0 || i != i0 || r == 0 {
+		t.Errorf("判定が変わった: %d 件, 項目 %d 件", r, i)
 	}
 }
 
-func TestDeleteJob(t *testing.T) {
-	s, ctx := openTestStore(t)
-	d := findJob(t, s, ctx, "バックエンドエンジニア") // 選考中1名、内定1名
-	if err := s.DeleteJob(ctx, testTenant, d.ID); err != nil {
-		t.Fatal(err)
+func TestSetJobStatus(t *testing.T) {
+	s, ctx := openTestStore(t) // 募集中2件、募集終了1件
+	qa := findJob(t, s, ctx, "QAエンジニア").ID
+	backend := findJob(t, s, ctx, "バックエンドエンジニア").ID
+	for range 3 {
+		if _, err := s.CreateJob(ctx, testTenant, JobInput{"追加", "", []Requirement{{Kind: "must", Text: "要件"}}}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := s.GetJob(ctx, testTenant, d.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("削除した求人を取得できる: %v", err)
+	expect(t, "上限で再開", s.SetJobStatus(ctx, testTenant, qa, "open"), ErrJobLimit)
+	expect(t, "募集中をもう一度募集中に", s.SetJobStatus(ctx, testTenant, backend, "open"), nil)
+	expect(t, "終了", s.SetJobStatus(ctx, testTenant, backend, "closed"), nil)
+	if d := findJob(t, s, ctx, "バックエンドエンジニア"); d.Status != "closed" || d.ActiveCount != 1 {
+		t.Errorf("終了後: %s, 選考中 %d 名", d.Status, d.ActiveCount)
 	}
-	if err := s.DeleteJob(ctx, testTenant, d.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("2回目の削除: %v", err)
-	}
-	var moved, offers int
-	if err := s.db.QueryRow(`SELECT SUM(status = 'pooled' AND reason = '求人削除' AND decided_on IS NOT NULL), SUM(status = 'offer')
- FROM applications WHERE job_id = ?`, d.ID).Scan(&moved, &offers); err != nil {
-		t.Fatal(err)
-	}
-	if moved != 1 || offers != 1 {
-		t.Errorf("プールへの移動 %d 名, 内定 %d 名", moved, offers)
-	}
+	expect(t, "空きがあれば再開", s.SetJobStatus(ctx, testTenant, qa, "open"), nil)
 }
 
 func TestTenantIsolation(t *testing.T) {
@@ -181,10 +153,10 @@ func TestTenantIsolation(t *testing.T) {
 	if _, err := s.GetJob(ctx, otherTenant, d.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("取得: %v", err)
 	}
-	if err := s.UpdateJob(ctx, otherTenant, d.ID, input(d)); !errors.Is(err, ErrNotFound) {
-		t.Errorf("編集: %v", err)
+	if err := s.SetMustRequirements(ctx, otherTenant, d.ID, map[int64]bool{d.Requirements[0].ID: true}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("要件の変更: %v", err)
 	}
-	if err := s.DeleteJob(ctx, otherTenant, d.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("削除: %v", err)
+	if err := s.SetJobStatus(ctx, otherTenant, d.ID, "open"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("募集の再開: %v", err)
 	}
 }

@@ -2,16 +2,14 @@
 import { ElButton, ElMessage } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { listJobs, type Job } from '../api/client'
-import JobEditDialog from '../components/JobEditDialog.vue'
 import JobForm from '../components/JobForm.vue'
-import { confirmDeleteJob } from '../composables/useDeleteJob'
-import { jobStatusLabel, MAX_ACTIVE_PER_JOB } from '../labels'
+import { jobStatusLabel } from '../labels'
 
 const jobs = ref<Job[]>()
 const limit = ref(0)
 const error = ref('')
-const editing = ref<Job>()
-const full = computed(() => jobs.value !== undefined && jobs.value.length >= limit.value)
+const openCount = computed(() => jobs.value?.filter((j) => j.status === 'open').length ?? 0)
+const full = computed(() => jobs.value !== undefined && openCount.value >= limit.value)
 
 async function load() {
   error.value = ''
@@ -22,10 +20,6 @@ async function load() {
   } catch (e) {
     error.value = (e as Error).message
   }
-}
-
-async function remove(job: Job) {
-  if (await confirmDeleteJob(job)) await load()
 }
 
 async function onCreated() {
@@ -43,26 +37,24 @@ onMounted(load)
   </p>
   <div v-if="jobs" class="columns">
     <section class="card">
-      <h2>求人一覧（{{ jobs.length }}/{{ limit }}件）</h2>
+      <h2>求人一覧（{{ jobs.length }}件）</h2>
+      <p class="muted">募集中は{{ openCount }}件です。同時に募集できるのは{{ limit }}件までです。</p>
       <p v-if="jobs.length === 0" class="muted">求人はまだありません。</p>
       <ul>
         <li v-for="job in jobs" :key="job.id">
           <RouterLink :to="`/jobs/${job.id}`">{{ job.title }}</RouterLink>
           <p class="muted">
-            {{ jobStatusLabel[job.status] }}・選考中 {{ job.activeCount }}/{{ MAX_ACTIVE_PER_JOB }}名
+            {{ jobStatusLabel[job.status] }}・選考中の応募者 {{ job.activeCount }}名
           </p>
-          <ElButton @click="editing = job">編集</ElButton>
-          <ElButton type="danger" plain @click="remove(job)">削除</ElButton>
         </li>
       </ul>
     </section>
     <section class="card">
       <h2>新しい求人を登録</h2>
-      <p v-if="full" class="muted">求人は{{ limit }}件まで登録できます。登録するには、既存の求人を削除してください。</p>
+      <p v-if="full" class="muted">募集中の求人が上限に達しています。登録するには、求人の詳細で募集を終了してください。</p>
       <JobForm :disabled="full" @saved="onCreated" />
     </section>
   </div>
-  <JobEditDialog v-model="editing" @saved="load" />
 </template>
 
 <style scoped>
@@ -88,7 +80,6 @@ li a {
   font-weight: 700;
 }
 li p {
-  margin-bottom: 8px;
   font-size: 14px;
 }
 </style>

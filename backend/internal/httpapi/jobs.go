@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -23,7 +24,6 @@ const (
 type jobRequest struct {
 	Title        string `json:"title"`
 	Description  string `json:"description"`
-	Status       string `json:"status"`
 	Requirements []struct {
 		Kind string `json:"kind"`
 		Text string `json:"text"`
@@ -34,7 +34,6 @@ func (r jobRequest) validate() (store.JobInput, error) {
 	in := store.JobInput{
 		Title:       strings.TrimSpace(r.Title),
 		Description: strings.TrimSpace(r.Description),
-		Status:      r.Status,
 	}
 	switch {
 	case in.Title == "":
@@ -43,8 +42,6 @@ func (r jobRequest) validate() (store.JobInput, error) {
 		return in, invalid(fmt.Sprintf("職種名は%d文字以内で入力してください。", maxTitle))
 	case utf8.RuneCountInString(in.Description) > maxDescription:
 		return in, invalid(fmt.Sprintf("仕事内容は%d文字以内で入力してください。", maxDescription))
-	case in.Status != "open" && in.Status != "closed":
-		return in, invalid("募集状況が正しくありません。")
 	case len(r.Requirements) > maxRequirements:
 		return in, invalid(fmt.Sprintf("要件は必須と歓迎を合わせて%d件までです。", maxRequirements))
 	}
@@ -81,7 +78,7 @@ func (h *handler) listJobs(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, map[string]any{"jobs": jobs, "limit": store.MaxJobs})
+	return c.JSON(http.StatusOK, map[string]any{"jobs": jobs, "limit": store.MaxOpenJobs})
 }
 
 func (h *handler) getJob(c echo.Context) error {
@@ -104,30 +101,61 @@ func (h *handler) createJob(c echo.Context) error {
 	return h.respondJob(c, http.StatusCreated, id)
 }
 
-func (h *handler) updateJob(c echo.Context) error {
+func (h *handler) changeJobStatus(c echo.Context) error {
 	id, err := jobID(c)
 	if err != nil {
 		return err
 	}
-	in, err := bindJob(c)
-	if err != nil {
-		return err
+	var r struct {
+		Status string `json:"status"`
 	}
-	if err := h.store.UpdateJob(c.Request().Context(), TenantID, id, in); err != nil {
+	if err := (&echo.DefaultBinder{}).BindBody(c, &r); err != nil || (r.Status != "open" && r.Status != "closed") {
+		return invalid("募集状況が正しくありません。")
+	}
+	if err := h.store.SetJobStatus(c.Request().Context(), TenantID, id, r.Status); err != nil {
 		return jobError(err)
 	}
 	return h.respondJob(c, http.StatusOK, id)
 }
 
-func (h *handler) deleteJob(c echo.Context) error {
-	id, err := jobID(c)
+func (h *handler) setMustRequirements(c echo.Context) error {
+	job, must, err := h.bindMust(c)
 	if err != nil {
 		return err
 	}
-	if err := h.store.DeleteJob(c.Request().Context(), TenantID, id); err != nil {
+	if err := h.store.SetMustRequirements(c.Request().Context(), TenantID, job.ID, must); err != nil {
 		return jobError(err)
 	}
-	return c.NoContent(http.StatusNoContent)
+	return h.respondJob(c, http.StatusOK, job.ID)
+}
+
+// bindMust は、必須とする要件IDを受け取り、その求人の要件かどうかを検査する。
+func (h *handler) bindMust(c echo.Context) (store.JobDetail, map[int64]bool, error) {
+	var job store.JobDetail
+	id, err := jobID(c)
+	if err != nil {
+		return job, nil, err
+	}
+	var r struct {
+		MustRequirementIDs []int64 `json:"mustRequirementIds"`
+	}
+	if err := (&echo.DefaultBinder{}).BindBody(c, &r); err != nil {
+		return job, nil, invalid("入力の形式が正しくありません。")
+	}
+	if job, err = h.store.GetJob(c.Request().Context(), TenantID, id); err != nil {
+		return job, nil, jobError(err)
+	}
+	must := map[int64]bool{}
+	for _, rid := range r.MustRequirementIDs {
+		if !slices.ContainsFunc(job.Requirements, func(q store.Requirement) bool { return q.ID == rid }) {
+			return job, nil, invalid("この求人にない要件が含まれています。画面を再読み込みしてください。")
+		}
+		must[rid] = true
+	}
+	if len(must) == 0 {
+		return job, nil, invalid("必須要件を1件以上残してください。")
+	}
+	return job, must, nil
 }
 
 func (h *handler) respondJob(c echo.Context, status int, id int64) error {
@@ -157,9 +185,9 @@ func jobID(c echo.Context) (int64, error) {
 func jobError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return newError(http.StatusNotFound, "not_found", "求人が見つかりません。削除された可能性があります。")
+		return newError(http.StatusNotFound, "not_found", "求人が見つかりません。")
 	case errors.Is(err, store.ErrJobLimit):
-		return newError(http.StatusConflict, "limit_exceeded", fmt.Sprintf("求人は%d件まで登録できます。", store.MaxJobs))
+		return newError(http.StatusConflict, "limit_exceeded", fmt.Sprintf("同時に募集できる求人は%d件までです。", store.MaxOpenJobs))
 	case errors.Is(err, store.ErrActiveLimit):
 		return newError(http.StatusConflict, "limit_exceeded", fmt.Sprintf("選考中の応募者は1求人につき%d名までです。", store.MaxActivePerJob))
 	case errors.Is(err, store.ErrJobClosed):

@@ -57,14 +57,14 @@ type ResultCandidate struct {
 type Result struct {
 	Current      Count               `json:"current"` // 保存されている要件での人数
 	Simulated    Count               `json:"simulated"`
-	Unevaluated  int                 `json:"unevaluated"`
+	Unevaluated  []Candidate         `json:"unevaluated"` // 判定がそろっておらず、人数に含めない人
 	Requirements []RequirementEffect `json:"requirements"`
 	Candidates   []ResultCandidate   `json:"candidates"`
 }
 
 // Run は must に含まれる要件を必須として試算する。
 func Run(reqs []Requirement, must map[int64]bool, pool []Candidate) Result {
-	res := Result{Requirements: []RequirementEffect{}, Candidates: []ResultCandidate{}}
+	res := Result{Unevaluated: []Candidate{}, Requirements: []RequirementEffect{}, Candidates: []ResultCandidate{}}
 	saved := map[int64]bool{}
 	for _, r := range reqs {
 		if r.Must {
@@ -77,7 +77,7 @@ func Run(reqs []Requirement, must map[int64]bool, pool []Candidate) Result {
 		if hasAllItems(c, reqs) {
 			evaluated = append(evaluated, c)
 		} else {
-			res.Unevaluated++
+			res.Unevaluated = append(res.Unevaluated, c)
 		}
 	}
 	res.Current = count(evaluated, saved)

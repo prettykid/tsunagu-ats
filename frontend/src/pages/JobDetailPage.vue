@@ -1,21 +1,18 @@
 <script setup lang="ts">
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton, ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { getJob, type Job, type JobDetail } from '../api/client'
-import JobEditDialog from '../components/JobEditDialog.vue'
+import { getJob, setJobStatus, type JobDetail } from '../api/client'
 import RequirementSimulator from '../components/RequirementSimulator.vue'
-import { confirmDeleteJob } from '../composables/useDeleteJob'
-import { applicationStatusLabel, jobStatusLabel, MAX_ACTIVE_PER_JOB, sourceLabel } from '../labels'
+import { applicationStatusLabel, currentLabel, isFinished, jobStatusLabel, MAX_ACTIVE_PER_JOB, sourceLabel } from '../labels'
 
 const props = defineProps<{ id: number }>()
-const router = useRouter()
 const job = ref<JobDetail>()
 const error = ref('')
-const editing = ref<Job>()
 
 const must = computed(() => job.value?.requirements.filter((r) => r.kind === 'must') ?? [])
 const want = computed(() => job.value?.requirements.filter((r) => r.kind === 'want') ?? [])
+const ongoing = computed(() => job.value?.applicants.filter((a) => !isFinished(a.status)) ?? [])
+const finished = computed(() => job.value?.applicants.filter((a) => isFinished(a.status)) ?? [])
 
 async function load() {
   const id = props.id
@@ -29,8 +26,25 @@ async function load() {
   }
 }
 
-async function remove() {
-  if (job.value && (await confirmDeleteJob(job.value))) await router.push('/jobs')
+async function toggleStatus(current: JobDetail) {
+  const closing = current.status === 'open'
+  try {
+    await ElMessageBox.confirm(
+      closing
+        ? '新しい応募者を選考に追加できなくなります。選考中の応募者の選考は続けられます。'
+        : '応募者を選考に追加できるようになります。',
+      closing ? '募集を終了しますか？' : '募集を再開しますか？',
+      { confirmButtonText: closing ? '終了する' : '再開する', cancelButtonText: 'キャンセル' },
+    )
+  } catch {
+    return
+  }
+  try {
+    job.value = await setJobStatus(current.id, closing ? 'closed' : 'open')
+    ElMessage.success(closing ? '募集を終了しました。' : '募集を再開しました。')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
 }
 
 watch(() => props.id, load, { immediate: true })
@@ -44,10 +58,7 @@ watch(() => props.id, load, { immediate: true })
   <template v-if="job">
     <header>
       <h1>{{ job.title }}</h1>
-      <div>
-        <ElButton @click="editing = job">求人を編集</ElButton>
-        <ElButton type="danger" plain @click="remove">削除</ElButton>
-      </div>
+      <ElButton @click="toggleStatus(job)">{{ job.status === 'open' ? '募集を終了' : '募集を再開' }}</ElButton>
     </header>
     <section class="card">
       <p class="muted">{{ jobStatusLabel[job.status] }}</p>
@@ -63,28 +74,36 @@ watch(() => props.id, load, { immediate: true })
     </section>
     <RequirementSimulator class="card" :job="job" @updated="job = $event" />
     <section class="card">
-      <h2>この求人の応募者（選考中 {{ job.activeCount }}/{{ MAX_ACTIVE_PER_JOB }}名）</h2>
+      <h2>この求人の応募者（{{ job.applicants.length }}名）</h2>
+      <p class="muted">選考中は{{ job.activeCount }}名です。同時に選考できるのは{{ MAX_ACTIVE_PER_JOB }}名までです。</p>
       <p v-if="job.applicants.length === 0" class="muted">応募者はまだいません。</p>
-      <ul>
-        <li v-for="a in job.applicants" :key="a.candidateId">
-          <div>
-            <strong>{{ a.name }}</strong>
-            <p class="muted">{{ sourceLabel[a.source] }}・{{ applicationStatusLabel[a.status] }}</p>
-          </div>
-          <ElTag v-if="a.mustMet !== null" effect="plain">必須 {{ a.mustMet }}/{{ must.length }}</ElTag>
-          <ElTag v-else type="info" effect="plain">未照合</ElTag>
-        </li>
-      </ul>
+      <template v-if="ongoing.length">
+        <h3>選考中・内定（{{ ongoing.length }}名）</h3>
+        <ul>
+          <li v-for="a in ongoing" :key="a.candidateId">
+            <div>
+              <RouterLink :to="`/candidates/${a.candidateId}?from=job&jobId=${job.id}`">{{ a.name }}</RouterLink>
+              <p class="muted">{{ sourceLabel[a.source] }}・{{ applicationStatusLabel[a.status] }}</p>
+            </div>
+            <ElTag v-if="a.mustMet !== null" effect="plain">必須{{ must.length }}件中 {{ a.mustMet }}件を充足</ElTag>
+            <ElTag v-else type="info" effect="plain">判定待ち</ElTag>
+          </li>
+        </ul>
+      </template>
+      <template v-if="finished.length">
+        <h3>選考終了（{{ finished.length }}名）</h3>
+        <ul>
+          <li v-for="a in finished" :key="a.candidateId">
+            <RouterLink :to="`/candidates/${a.candidateId}?from=job&jobId=${job.id}`">{{ a.name }}</RouterLink>
+            <span class="muted">現在：{{ currentLabel(a.current) }}</span>
+          </li>
+        </ul>
+      </template>
     </section>
   </template>
-  <JobEditDialog v-model="editing" @saved="job = $event" />
 </template>
 
 <style scoped>
-.breadcrumb {
-  margin-bottom: 16px;
-  font-size: 14px;
-}
 header {
   display: flex;
   flex-wrap: wrap;
@@ -114,6 +133,10 @@ dd {
   grid-column: 2;
   margin: 0;
 }
+h3 {
+  margin: 16px 0 0;
+  font-size: 15px;
+}
 ul {
   margin: 0;
   padding: 0;
@@ -128,6 +151,9 @@ li {
 }
 li:last-child {
   border-bottom: 0;
+}
+li a {
+  font-weight: 700;
 }
 li p {
   font-size: 14px;

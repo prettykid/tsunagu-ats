@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { ElButton, ElMessage, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus'
+import { ElButton, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import {
   addToSelection,
+  setMustRequirements,
   simulate,
-  updateJob,
   type JobDetail,
   type Simulation,
   type SimulationCandidate,
 } from '../api/client'
-import { MAX_ACTIVE_PER_JOB } from '../labels'
-import VerdictTag from './VerdictTag.vue'
+import { MAX_ACTIVE_PER_JOB, yearMonth } from '../labels'
+import EvidenceList from './EvidenceList.vue'
 
 const props = defineProps<{ job: JobDetail }>()
 const emit = defineEmits<{ updated: [job: JobDetail] }>()
@@ -39,6 +39,18 @@ const groups = computed(() => {
     { title: '確認が必要な人', note: '経歴に記載がなく、判断できない必須要件があります。', candidates: of('needs_check') },
   ].filter((g) => g.candidates.length > 0)
 })
+/** 人数の合計が過去の応募者の総数と一致するように、内訳をすべて示す。 */
+const breakdown = computed(() => {
+  if (!result.value) return []
+  const { simulated, unevaluated } = result.value
+  return [
+    { label: '必須をすべて満たす', count: simulated.matched },
+    { label: '確認が必要', count: simulated.needsCheck },
+    { label: '満たさない必須がある', count: simulated.excluded },
+    { label: 'この求人とは未照合', count: unevaluated.length },
+  ]
+})
+const total = computed(() => breakdown.value.reduce((sum, b) => sum + b.count, 0))
 const addDisabledReason = computed(() => {
   if (props.job.status !== 'open') return '募集終了の求人のため、選考には追加できません。'
   if (props.job.activeCount >= MAX_ACTIVE_PER_JOB) return `選考中の応募者が上限の${MAX_ACTIVE_PER_JOB}名に達しています。`
@@ -69,15 +81,18 @@ function reset() {
 }
 
 async function apply() {
+  try {
+    await ElMessageBox.confirm(
+      '要件の文章は変えず、必須と歓迎の区分だけを変更します。保存済みの判定はそのまま使えます。',
+      'この条件を求人に反映しますか？',
+      { confirmButtonText: '反映する', cancelButtonText: 'キャンセル' },
+    )
+  } catch {
+    return
+  }
   busy.value = true
   try {
-    const { id, title, description, status, requirements } = props.job
-    const saved = await updateJob(id, {
-      title,
-      description,
-      status,
-      requirements: requirements.map((r) => ({ kind: mustIds.value.includes(r.id) ? 'must' : 'want', text: r.text })),
-    })
+    const saved = await setMustRequirements(props.job.id, mustIds.value)
     ElMessage.success('求人の要件に反映しました。')
     emit('updated', saved)
   } catch (e) {
@@ -100,8 +115,8 @@ async function add(c: SimulationCandidate) {
   }
 }
 
-const requirementText = (id: number) => props.job.requirements.find((r) => r.id === id)?.text ?? ''
-const yearMonth = (date: string) => date.slice(0, 7).replace('-', '/')
+const withText = (items: SimulationCandidate['items']) =>
+  items.map((i) => ({ ...i, text: props.job.requirements.find((r) => r.id === i.requirementId)?.text ?? '' }))
 
 // 要件が変わったら試算をやり直す。応募者の追加だけなら、切り替えた条件を保つ。
 watch(
@@ -130,8 +145,9 @@ watch(
             <span class="number">{{ result.simulated.matched }}</span>名
           </strong>
         </p>
-        <p class="muted">ほかに確認が必要 {{ result.simulated.needsCheck }}名</p>
-        <p v-if="result.unevaluated" class="muted">未照合 {{ result.unevaluated }}名（人数に含みません）</p>
+        <p class="muted breakdown">
+          ほかの求人に応募した {{ total }}名の内訳：<span v-for="b in breakdown" :key="b.label">{{ b.label }} {{ b.count }}名</span>
+        </p>
       </div>
 
       <ul class="requirements">
@@ -168,7 +184,7 @@ watch(
           <li v-for="c in g.candidates" :key="c.candidateId">
             <div class="person">
               <div>
-                <strong>{{ c.name }}</strong>
+                <RouterLink :to="`/candidates/${c.candidateId}?from=job&jobId=${job.id}`">{{ c.name }}</RouterLink>
                 <ElTag v-if="c.isNew" type="success" size="small" effect="dark">新たに対象</ElTag>
                 <p class="muted">
                   前回：{{ c.lastJobTitle }}・{{ yearMonth(c.lastDecidedOn) }}　{{ c.lastReason }}
@@ -178,16 +194,20 @@ watch(
             </div>
             <details>
               <summary>根拠を見る</summary>
-              <ul class="evidence">
-                <li v-for="i in c.items" :key="i.requirementId">
-                  <VerdictTag :verdict="i.verdict" />
-                  <div>
-                    {{ requirementText(i.requirementId) }}
-                    <p class="muted">{{ i.evidence ? `「${i.evidence}」` : '経歴に記載がありません。' }}</p>
-                  </div>
-                </li>
-              </ul>
+              <EvidenceList :items="withText(c.items)" />
             </details>
+          </li>
+        </ul>
+      </div>
+      <div v-if="result.unevaluated.length" class="group">
+        <h3>この求人とは未照合の人（{{ result.unevaluated.length }}名）</h3>
+        <p class="muted">ほかの求人に応募した人で、この求人の要件とはまだ照合していません。</p>
+        <ul>
+          <li v-for="c in result.unevaluated" :key="c.candidateId" class="person">
+            <div>
+              <RouterLink :to="`/candidates/${c.candidateId}?from=job&jobId=${job.id}`">{{ c.name }}</RouterLink>
+              <p class="muted">前回：{{ c.lastJobTitle }}・{{ yearMonth(c.lastDecidedOn) }}　{{ c.lastReason }}</p>
+            </div>
           </li>
         </ul>
       </div>
@@ -214,6 +234,12 @@ h3 {
   align-items: baseline;
   gap: 0 24px;
   margin: 12px 0;
+}
+.breakdown {
+  font-size: 14px;
+}
+.breakdown span + span::before {
+  content: '・';
 }
 .number {
   color: var(--el-color-primary);
@@ -250,11 +276,11 @@ h3 {
   justify-content: space-between;
   gap: 16px;
 }
-.person strong {
+.person a {
   margin-right: 8px;
+  font-weight: 700;
 }
-.person p,
-.evidence p {
+.person p {
   font-size: 14px;
 }
 summary {
@@ -262,12 +288,6 @@ summary {
   color: var(--el-color-primary);
   font-size: 14px;
   cursor: pointer;
-}
-.evidence li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 6px 0;
 }
 @media (max-width: 720px) {
   .requirements li {

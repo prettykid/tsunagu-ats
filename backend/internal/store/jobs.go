@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
-// MaxJobs は登録できる求人の上限。募集終了を含み、削除済みを除く。
-const MaxJobs = 5
+// MaxOpenJobs は同時に募集できる求人の上限。
+const MaxOpenJobs = 5
 
 var (
 	ErrNotFound = errors.New("not found")
@@ -34,11 +35,12 @@ type Job struct {
 
 // JobApplicant の MustMet は、判定がまだない場合に nil となる。
 type JobApplicant struct {
-	CandidateID int64  `json:"candidateId"`
-	Name        string `json:"name"`
-	Status      string `json:"status"`
-	Source      string `json:"source"`
-	MustMet     *int   `json:"mustMet"`
+	CandidateID int64   `json:"candidateId"`
+	Name        string  `json:"name"`
+	Status      string  `json:"status"`
+	Source      string  `json:"source"`
+	MustMet     *int    `json:"mustMet"`
+	Current     Current `json:"current"`
 }
 
 type JobDetail struct {
@@ -46,11 +48,9 @@ type JobDetail struct {
 	Applicants []JobApplicant `json:"applicants"`
 }
 
-// JobInput の要件は文章で識別する。IDは受け取らない。
 type JobInput struct {
 	Title        string
 	Description  string
-	Status       string
 	Requirements []Requirement
 }
 
@@ -65,7 +65,7 @@ SELECT j.id, j.title, j.description, j.status,
   (SELECT COUNT(*) FROM applications a WHERE a.tenant_id = j.tenant_id AND a.job_id = j.id AND a.status IN `+activeStatuses+`),
   r.id, r.kind, r.text
 FROM jobs j JOIN job_requirements r ON r.job_id = j.id AND r.tenant_id = j.tenant_id
-WHERE j.tenant_id = ? AND j.deleted_at IS NULL AND (? = 0 OR j.id = ?)
+WHERE j.tenant_id = ? AND (? = 0 OR j.id = ?)
 ORDER BY j.id, r.sort_order`, tenantID, jobID, jobID)
 	if err != nil {
 		return nil, err
@@ -101,8 +101,10 @@ SELECT c.id, c.name, a.status, a.source,
   (SELECT SUM(r.kind = 'must' AND i.verdict = 'met') FROM match_results m
      JOIN match_items i ON i.match_result_id = m.id
      JOIN job_requirements r ON r.id = i.requirement_id
-     WHERE m.tenant_id = a.tenant_id AND m.job_id = a.job_id AND m.candidate_id = a.candidate_id)
+     WHERE m.tenant_id = a.tenant_id AND m.job_id = a.job_id AND m.candidate_id = a.candidate_id),
+  `+currentColumns+`
 FROM applications a JOIN candidates c ON c.id = a.candidate_id AND c.tenant_id = a.tenant_id
+`+currentJoins+`
 WHERE a.tenant_id = ? AND a.job_id = ? ORDER BY a.id`, tenantID, jobID)
 	if err != nil {
 		return JobDetail{}, err
@@ -110,7 +112,8 @@ WHERE a.tenant_id = ? AND a.job_id = ? ORDER BY a.id`, tenantID, jobID)
 	defer rows.Close()
 	for rows.Next() {
 		var a JobApplicant
-		if err := rows.Scan(&a.CandidateID, &a.Name, &a.Status, &a.Source, &a.MustMet); err != nil {
+		if err := rows.Scan(&a.CandidateID, &a.Name, &a.Status, &a.Source, &a.MustMet,
+			&a.Current.Status, &a.Current.JobTitle); err != nil {
 			return JobDetail{}, err
 		}
 		d.Applicants = append(d.Applicants, a)
@@ -122,20 +125,21 @@ func (s *Store) CreateJob(ctx context.Context, tenantID int64, in JobInput) (int
 	var id int64
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		// 既存の行をロックし、同時に登録されても上限を超えないようにする。
-		n, err := lockJobs(ctx, tx, tenantID)
+		open, err := lockOpenJobs(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
-		if n >= MaxJobs {
+		if len(open) >= MaxOpenJobs {
 			return ErrJobLimit
 		}
-		id, err = insert(ctx, tx, `INSERT INTO jobs (tenant_id, title, description, status) VALUES (?,?,?,?)`,
-			tenantID, in.Title, in.Description, in.Status)
+		id, err = insert(ctx, tx, `INSERT INTO jobs (tenant_id, title, description, status) VALUES (?,?,?,'open')`,
+			tenantID, in.Title, in.Description)
 		if err != nil {
 			return err
 		}
 		for i, r := range in.Requirements {
-			if _, err := insertRequirement(ctx, tx, tenantID, id, i, r); err != nil {
+			if _, err := insert(ctx, tx, `INSERT INTO job_requirements (tenant_id, job_id, kind, text, sort_order) VALUES (?,?,?,?,?)`,
+				tenantID, id, r.Kind, r.Text, i); err != nil {
 				return err
 			}
 		}
@@ -144,67 +148,40 @@ func (s *Store) CreateJob(ctx context.Context, tenantID int64, in JobInput) (int
 	return id, err
 }
 
-// UpdateJob は、同じ文章の要件を引き継いで保存済みの判定を残す。
-// 新しい文章の要件が増えた場合は、この求人の判定をすべて破棄する。
-func (s *Store) UpdateJob(ctx context.Context, tenantID, jobID int64, in JobInput) error {
+// SetMustRequirements は must に含まれる要件を必須に、残りを歓迎に変える。
+// 要件の文章は変わらないため、保存済みの判定はそのまま使える。
+func (s *Store) SetMustRequirements(ctx context.Context, tenantID, jobID int64, must map[int64]bool) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := lockJob(ctx, tx, tenantID, jobID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE jobs SET title = ?, description = ?, status = ? WHERE tenant_id = ? AND id = ?`,
-			in.Title, in.Description, in.Status, tenantID, jobID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE job_requirements SET kind = 'want' WHERE tenant_id = ? AND job_id = ?`, tenantID, jobID); err != nil {
 			return err
 		}
-		existing, err := requirementIDs(ctx, tx, tenantID, jobID)
-		if err != nil {
-			return err
-		}
-		added := false
-		for i, r := range in.Requirements {
-			if id, ok := existing[r.Text]; ok {
-				delete(existing, r.Text)
-				_, err = tx.ExecContext(ctx, `UPDATE job_requirements SET kind = ?, sort_order = ? WHERE tenant_id = ? AND id = ?`,
-					r.Kind, i, tenantID, id)
-			} else {
-				added = true
-				_, err = insertRequirement(ctx, tx, tenantID, jobID, i, r)
-			}
-			if err != nil {
+		for id := range must {
+			if _, err := tx.ExecContext(ctx, `UPDATE job_requirements SET kind = 'must' WHERE tenant_id = ? AND job_id = ? AND id = ?`,
+				tenantID, jobID, id); err != nil {
 				return err
 			}
 		}
-		// existing に残っているのは、入力からなくなった要件。
-		for _, id := range existing {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM match_items WHERE tenant_id = ? AND requirement_id = ?`, tenantID, id); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM job_requirements WHERE tenant_id = ? AND id = ?`, tenantID, id); err != nil {
-				return err
-			}
-		}
-		if !added {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE i FROM match_items i JOIN match_results m ON m.id = i.match_result_id
- WHERE m.tenant_id = ? AND m.job_id = ?`, tenantID, jobID); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM match_results WHERE tenant_id = ? AND job_id = ?`, tenantID, jobID)
-		return err
+		return nil
 	})
 }
 
-// DeleteJob は求人を論理削除し、選考中の応募者をタレントプールに移す。
-func (s *Store) DeleteJob(ctx context.Context, tenantID, jobID int64) error {
+// SetJobStatus は募集を終了または再開する。選考中の応募には影響しない。
+func (s *Store) SetJobStatus(ctx context.Context, tenantID, jobID int64, status string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		open, err := lockOpenJobs(ctx, tx, tenantID)
+		if err != nil {
+			return err
+		}
 		if err := lockJob(ctx, tx, tenantID, jobID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE jobs SET deleted_at = UTC_TIMESTAMP() WHERE tenant_id = ? AND id = ?`, tenantID, jobID); err != nil {
-			return err
+		if status == "open" && !slices.Contains(open, jobID) && len(open) >= MaxOpenJobs {
+			return ErrJobLimit
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE applications SET status = 'pooled', reason = '求人削除', decided_on = ?
- WHERE tenant_id = ? AND job_id = ? AND status IN `+activeStatuses, today(), tenantID, jobID)
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET status = ? WHERE tenant_id = ? AND id = ?`, status, tenantID, jobID)
 		return err
 	})
 }
@@ -221,50 +198,35 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func lockJobs(ctx context.Context, tx *sql.Tx, tenantID int64) (int, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM jobs WHERE tenant_id = ? AND deleted_at IS NULL FOR UPDATE`, tenantID)
+// lockOpenJobs はテナントの求人をすべてロックし、募集中の求人のIDを返す。
+func lockOpenJobs(ctx context.Context, tx *sql.Tx, tenantID int64) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, status = 'open' FROM jobs WHERE tenant_id = ? FOR UPDATE`, tenantID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer rows.Close()
-	n := 0
+	var ids []int64
 	for rows.Next() {
-		n++
+		var id int64
+		var open bool
+		if err := rows.Scan(&id, &open); err != nil {
+			return nil, err
+		}
+		if open {
+			ids = append(ids, id)
+		}
 	}
-	return n, rows.Err()
+	return ids, rows.Err()
 }
 
 func lockJob(ctx context.Context, tx *sql.Tx, tenantID, jobID int64) error {
 	var id int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM jobs WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL FOR UPDATE`,
+	err := tx.QueryRowContext(ctx, `SELECT id FROM jobs WHERE tenant_id = ? AND id = ? FOR UPDATE`,
 		tenantID, jobID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	return err
-}
-
-func requirementIDs(ctx context.Context, tx *sql.Tx, tenantID, jobID int64) (map[string]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, text FROM job_requirements WHERE tenant_id = ? AND job_id = ?`, tenantID, jobID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := map[string]int64{}
-	for rows.Next() {
-		var id int64
-		var text string
-		if err := rows.Scan(&id, &text); err != nil {
-			return nil, err
-		}
-		ids[text] = id
-	}
-	return ids, rows.Err()
-}
-
-func insertRequirement(ctx context.Context, tx *sql.Tx, tenantID, jobID int64, order int, r Requirement) (int64, error) {
-	return insert(ctx, tx, `INSERT INTO job_requirements (tenant_id, job_id, kind, text, sort_order) VALUES (?,?,?,?,?)`,
-		tenantID, jobID, r.Kind, r.Text, order)
 }
 
 // today は日本時間の日付を返す。

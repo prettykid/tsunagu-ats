@@ -63,32 +63,47 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
+// Summary の応募者は1人を1つの状況だけで数えるため、InProgress から Excluded までの合計は Candidates と一致する。
 type Summary struct {
 	Jobs       int `json:"jobs"`
 	Candidates int `json:"candidates"`
 	InProgress int `json:"inProgress"`
+	Offered    int `json:"offered"`
 	TalentPool int `json:"talentPool"`
+	Excluded   int `json:"excluded"`
 }
 
 func (s *Store) Summary(ctx context.Context, tenantID int64) (Summary, error) {
 	var r Summary
-	err := s.db.QueryRowContext(ctx, `
-SELECT
-  (SELECT COUNT(*) FROM jobs WHERE tenant_id = ? AND deleted_at IS NULL),
-  (SELECT COUNT(*) FROM candidates WHERE tenant_id = ?),
-  (SELECT COUNT(*) FROM applications WHERE tenant_id = ?
-     AND status IN ('screening','first_interview','final_interview')),
-  (SELECT COUNT(DISTINCT p.candidate_id) FROM applications p
-     JOIN candidates c ON c.id = p.candidate_id AND c.tenant_id = p.tenant_id AND c.confirmed_at IS NOT NULL
-     WHERE p.tenant_id = ? AND p.status = 'pooled' AND NOT EXISTS (
-       SELECT 1 FROM applications a WHERE a.tenant_id = p.tenant_id AND a.candidate_id = p.candidate_id
-         AND a.status IN ('screening','first_interview','final_interview','offer')))`,
-		tenantID, tenantID, tenantID, tenantID,
-	).Scan(&r.Jobs, &r.Candidates, &r.InProgress, &r.TalentPool)
-	return r, err
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE tenant_id = ?`, tenantID).Scan(&r.Jobs); err != nil {
+		return r, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+currentColumns+` FROM candidates c `+currentJoins+` WHERE c.tenant_id = ?`, tenantID)
+	if err != nil {
+		return r, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cur Current
+		if err := rows.Scan(&cur.Status, &cur.JobTitle); err != nil {
+			return r, err
+		}
+		r.Candidates++
+		switch cur.Status {
+		case "offer":
+			r.Offered++
+		case "pool":
+			r.TalentPool++
+		case "none":
+			r.Excluded++
+		default:
+			r.InProgress++
+		}
+	}
+	return r, rows.Err()
 }
 
-// HasData は、削除済みの求人を含めてデータが1件でもあるかを返す。
+// HasData は、データが1件でもあるかを返す。
 func (s *Store) HasData(ctx context.Context, tenantID int64) (bool, error) {
 	var found bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE tenant_id = ?)

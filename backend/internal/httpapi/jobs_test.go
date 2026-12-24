@@ -19,13 +19,16 @@ func (f *fakeJobs) CreateJob(_ context.Context, _ int64, in store.JobInput) (int
 	f.got = in
 	return 1, f.err
 }
-func (f *fakeJobs) DeleteJob(context.Context, int64, int64) error { return f.err }
+func (f *fakeJobs) SetJobStatus(context.Context, int64, int64, string) error { return f.err }
+func (f *fakeJobs) SetMustRequirements(context.Context, int64, int64, map[int64]bool) error {
+	return f.err
+}
 func (f *fakeJobs) GetJob(context.Context, int64, int64) (store.JobDetail, error) {
-	return store.JobDetail{Job: store.Job{ID: 1}}, f.err
+	return store.JobDetail{Job: store.Job{ID: 1, Requirements: []store.Requirement{{ID: 5, Kind: "must"}, {ID: 6, Kind: "want"}}}}, f.err
 }
 
 func body(title, reqs string) string {
-	return `{"title":"` + title + `","description":"","status":"open","requirements":[` + reqs + `]}`
+	return `{"title":"` + title + `","description":"","requirements":[` + reqs + `]}`
 }
 
 func TestJobsAPI(t *testing.T) {
@@ -49,7 +52,14 @@ func TestJobsAPI(t *testing.T) {
 		{"取得", "GET", "/api/jobs/1", "", nil, 200, `"id":1`},
 		{"存在しない", "GET", "/api/jobs/9", "", store.ErrNotFound, 404, "not_found"},
 		{"IDが不正", "GET", "/api/jobs/abc", "", nil, 404, "not_found"},
-		{"削除", "DELETE", "/api/jobs/1", "", nil, 204, ""},
+		{"募集を終了", "PATCH", "/api/jobs/1", `{"status":"closed"}`, nil, 200, `"id":1`},
+		{"募集状況が不正", "PATCH", "/api/jobs/1", `{"status":"x"}`, nil, 400, "募集状況"},
+		{"上限で再開", "PATCH", "/api/jobs/1", `{"status":"open"}`, store.ErrJobLimit, 409, "5件"},
+		{"必須を変更", "PUT", "/api/jobs/1/must-requirements", `{"mustRequirementIds":[6]}`, nil, 200, `"id":1`},
+		{"必須を0件に変更", "PUT", "/api/jobs/1/must-requirements", `{"mustRequirementIds":[]}`, nil, 400, "1件以上"},
+		{"ほかの求人の要件", "PUT", "/api/jobs/1/must-requirements", `{"mustRequirementIds":[9]}`, nil, 400, "この求人にない"},
+		{"編集はできない", "PUT", "/api/jobs/1", body("QA", must), nil, 405, ""},
+		{"削除はできない", "DELETE", "/api/jobs/1", "", nil, 405, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

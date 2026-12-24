@@ -6,8 +6,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   status ENUM('open','closed') NOT NULL DEFAULT 'open',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  deleted_at DATETIME NULL,
-  KEY idx_jobs_tenant (tenant_id, deleted_at)
+  KEY idx_jobs_tenant (tenant_id)
 );
 
 CREATE TABLE IF NOT EXISTS job_requirements (

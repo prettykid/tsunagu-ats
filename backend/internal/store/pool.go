@@ -18,10 +18,8 @@ var (
 )
 
 // eligible は、候補者 c が求人（引数は jobID）の試算対象になる条件。
-const eligible = `c.confirmed_at IS NOT NULL
-  AND EXISTS (SELECT 1 FROM applications p WHERE p.tenant_id = c.tenant_id AND p.candidate_id = c.id AND p.status = 'pooled')
-  AND NOT EXISTS (SELECT 1 FROM applications x WHERE x.tenant_id = c.tenant_id AND x.candidate_id = c.id
-    AND (x.job_id = ? OR x.status = 'offer' OR x.status IN ` + activeStatuses + `))`
+const eligible = inPool + `
+  AND NOT EXISTS (SELECT 1 FROM applications y WHERE y.tenant_id = c.tenant_id AND y.candidate_id = c.id AND y.job_id = ?)`
 
 // PoolCandidates は求人の試算対象となる過去の応募者を、前回の選考結果と判定つきで返す。
 func (s *Store) PoolCandidates(ctx context.Context, tenantID, jobID int64) ([]simulator.Candidate, error) {

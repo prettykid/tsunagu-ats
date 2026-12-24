@@ -18,7 +18,7 @@ func TestSimulateWithSampleData(t *testing.T) {
 	if len(pool) != 12 {
 		t.Fatalf("対象の人数 = %d", len(pool))
 	}
-	if c := pool[0]; c.Name != "田中 サンプル" || c.LastJobTitle != "バックエンドエンジニア" || c.LastDecidedOn != "2026-06-15" || c.LastReason == "" || len(c.Items) != 4 {
+	if c := pool[0]; c.Name != "田中 葵" || c.LastJobTitle != "バックエンドエンジニア" || c.LastDecidedOn != "2026-06-15" || c.LastReason == "" || len(c.Items) != 4 {
 		t.Errorf("前回の選考結果: %+v", c)
 	}
 	var reqs []simulator.Requirement
@@ -30,7 +30,7 @@ func TestSimulateWithSampleData(t *testing.T) {
 		}
 	}
 	res := simulator.Run(reqs, must, pool)
-	if res.Current.Matched != 1 || res.Current.NeedsCheck != 4 || res.Unevaluated != 0 {
+	if res.Current.Matched != 1 || res.Current.NeedsCheck != 4 || len(res.Unevaluated) != 0 {
 		t.Errorf("変更なし: %+v", res.Current)
 	}
 	for i, want := range []int{2, 3, 4} {

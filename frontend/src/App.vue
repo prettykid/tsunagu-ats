@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
@@ -6,7 +7,13 @@ const menu = [
   { to: '/jobs', label: '求人一覧' },
   { to: '/applicants', label: '応募者一覧' },
   { to: '/talent-pool', label: 'タレントプール' },
+  { to: '/excluded', label: 'プール対象外' },
 ]
+/** 応募者の詳細では、遷移元のメニューを選択中にする。 */
+const active = computed(() => {
+  if (!route.path.startsWith('/candidates/')) return route.path
+  return { job: '/jobs', pool: '/talent-pool', excluded: '/excluded' }[String(route.query.from)] ?? '/applicants'
+})
 </script>
 
 <template>
@@ -14,7 +21,7 @@ const menu = [
     <aside>
       <RouterLink to="/" class="brand">Tsunagu ATS</RouterLink>
       <nav aria-label="メインメニュー">
-        <RouterLink v-for="m in menu" :key="m.to" :to="m.to" :class="{ active: route.path.startsWith(m.to) }">
+        <RouterLink v-for="m in menu" :key="m.to" :to="m.to" :class="{ active: active.startsWith(m.to) }">
           {{ m.label }}
         </RouterLink>
       </nav>
@@ -65,7 +72,7 @@ main {
 }
 @media (max-width: 720px) {
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
   }
   aside {

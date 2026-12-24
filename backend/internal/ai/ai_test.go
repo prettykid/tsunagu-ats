@@ -139,6 +139,11 @@ func fakeGemini(t *testing.T, replies ...string) (*gemini, *[]map[string]any) {
 		if r.Header.Get("x-goog-api-key") != "k" || strings.Contains(r.URL.String(), "k=") {
 			t.Error("APIキーの渡し方が違う")
 		}
+		if replies[0] == "invalid_key" {
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `[{"error":{"code":400,"details":[{"reason":"API_KEY_INVALID"}]}}]`)
+			return
+		}
 		reply := replies[min(len(got), len(replies))-1]
 		if code, ok := map[string]int{"rate_limit_exceeded": 429, "quota_exceeded": 429, "too_many_requests": 429, "invalid_request": 400}[reply]; ok {
 			w.WriteHeader(code)
@@ -177,7 +182,7 @@ func TestGemini(t *testing.T) {
 		want  error
 		calls int
 	}{
-		{"rate_limit_exceeded", ErrBusy, 2}, {"quota_exceeded", ErrQuota, 1}, {"too_many_requests", ErrQuota, 1}, {"invalid_request", ErrFailed, 1},
+		{"rate_limit_exceeded", ErrBusy, 2}, {"invalid_key", ErrAuth, 1}, {"quota_exceeded", ErrQuota, 1}, {"too_many_requests", ErrQuota, 1}, {"invalid_request", ErrFailed, 1},
 		{`{"status":"incomplete"}`, ErrFailed, 1}, {reply("JSONではない"), ErrFailed, 1},
 	} {
 		g, got := fakeGemini(t, tt.reply)

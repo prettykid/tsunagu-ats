@@ -25,6 +25,8 @@ var (
 	ErrUnsupported = errors.New("ai: mock supports sample resumes only")
 	ErrBusy        = errors.New("ai: rate limited or temporarily unavailable")
 	ErrQuota       = errors.New("ai: daily quota exceeded")
+	ErrAuth        = errors.New("ai: invalid api key")
+	ErrNoRecord    = errors.New("ai: no recorded result")
 	ErrFailed      = errors.New("ai: request failed")
 )
 

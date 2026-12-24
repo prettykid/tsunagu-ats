@@ -173,6 +173,9 @@ func (g *gemini) send(ctx context.Context, body []byte) (string, error) {
 	// 1日の上限でも too_many_requests が返ることがあるため、文面も確認する。
 	case r.Error.Code == "quota_exceeded" || strings.Contains(r.Error.Message, "per day"):
 		return "", ErrQuota
+	// キーが正しくない場合は、ほかのエラーと違う形式の400が返る（2026-12-24に確認）。
+	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || bytes.Contains(raw, []byte("API_KEY_INVALID")):
+		return "", ErrAuth
 	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500:
 		return "", ErrBusy
 	case res.StatusCode != http.StatusOK:

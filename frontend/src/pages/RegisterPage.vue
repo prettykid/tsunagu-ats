@@ -90,6 +90,7 @@ onMounted(load)
     <p class="muted hint">登録後に、読み取った内容を確認して確定します。</p>
     <p class="muted hint">
       <template v-if="aiMethod === 'keyword'">「語句の一致」を選択中のため、AIはPDFを読み取りません。あらかじめ用意した読み取り結果を使います。</template>
+      <template v-else-if="aiMethod === 'recorded'">以前にAIがPDFを読み取った結果を使います。</template>
       <template v-else>AI（{{ ai.model }}）がPDFを読み取ります。</template>
     </p>
   </section>

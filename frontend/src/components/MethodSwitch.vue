@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElRadioButton, ElRadioGroup } from 'element-plus'
+import { ElRadio, ElRadioGroup } from 'element-plus'
 import { onMounted } from 'vue'
 import { aiInfo, aiMethod, loadAiInfo, methodLabel } from '../aiMethod'
 
@@ -10,14 +10,16 @@ onMounted(() => loadAiInfo().catch(() => undefined))
   <div v-if="aiInfo" class="method">
     <p id="method-label">読み取り・判定の方法</p>
     <ElRadioGroup v-model="aiMethod" size="small" aria-labelledby="method-label">
-      <ElRadioButton value="ai" :disabled="!aiInfo.available">{{ methodLabel.ai }}</ElRadioButton>
-      <ElRadioButton value="keyword">{{ methodLabel.keyword }}</ElRadioButton>
+      <ElRadio value="keyword">{{ methodLabel.keyword }}</ElRadio>
+      <ElRadio value="recorded" :disabled="!aiInfo.recorded">{{ methodLabel.recorded }}</ElRadio>
+      <ElRadio value="ai" :disabled="!aiInfo.available">{{ methodLabel.ai }}</ElRadio>
     </ElRadioGroup>
     <p class="muted">
-      <template v-if="!aiInfo.available">APIキーがないため、AIは選べません。</template>
-      <template v-else-if="aiMethod === 'ai'">{{ aiInfo.model }}を使います。</template>
-      <template v-else>AIを呼び出しません。動作確認用です。</template>
+      <template v-if="aiMethod === 'keyword'">AIを使わない簡易な判定です。</template>
+      <template v-else-if="aiMethod === 'recorded'">以前に{{ aiInfo.recordedModel.replace('recorded:', '') }}が返した結果を使います。</template>
+      <template v-else>{{ aiInfo.model }}を呼び出します。</template>
     </p>
+    <p v-if="!aiInfo.available" class="muted">APIキーがないため、AIは選べません。</p>
   </div>
 </template>
 
@@ -30,6 +32,9 @@ onMounted(() => loadAiInfo().catch(() => undefined))
 }
 .method p:first-child {
   margin-bottom: 6px;
+}
+.method :deep(.el-radio-group) {
+  display: grid;
 }
 .method .muted {
   margin-top: 6px;

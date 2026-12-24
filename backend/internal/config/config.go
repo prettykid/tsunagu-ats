@@ -32,7 +32,7 @@ func Load() (Config, error) {
 		DBPassword:  os.Getenv("DB_PASSWORD"),
 		DemoMode:    demo,
 		GeminiKey:   os.Getenv("GEMINI_API_KEY"),
-		GeminiModel: env("GEMINI_MODEL", "gemini-helium"),
+		GeminiModel: env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
 	}
 	if c.DBPassword == "" {
 		return Config{}, fmt.Errorf("DB_PASSWORD が設定されていません")

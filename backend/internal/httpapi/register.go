@@ -11,7 +11,7 @@ import (
 )
 
 func (h *handler) aiInfo(c echo.Context) error {
-	return c.JSON(http.StatusOK, map[string]any{"model": h.ai.Model(), "available": h.aiAvailable(), "samples": ai.Samples})
+	return c.JSON(http.StatusOK, map[string]any{"model": h.ai.Model(), "available": h.aiAvailable(), "recorded": !h.recorded.Empty(), "recordedModel": h.recorded.Model(), "samples": ai.Samples})
 }
 
 func (h *handler) aiAvailable() bool {
@@ -24,6 +24,8 @@ func (h *handler) provider(method string) (ai.Provider, error) {
 	switch {
 	case method == "keyword":
 		return ai.Mock{}, nil
+	case method == "recorded":
+		return h.recorded, nil
 	case method != "ai":
 		return nil, invalid("判定方法を選択してください。")
 	case !h.aiAvailable():
@@ -145,6 +147,10 @@ func aiError(err error) error {
 		return newError(http.StatusServiceUnavailable, "ai_quota", "AIの1日の利用上限に達しました。「語句の一致」に切り替えると、続けて確認できます。")
 	case errors.Is(err, ai.ErrBusy):
 		return newError(http.StatusServiceUnavailable, "ai_busy", "AIが混み合っています。1分ほど待つか、「語句の一致」に切り替えてください。")
+	case errors.Is(err, ai.ErrAuth):
+		return newError(http.StatusBadGateway, "ai_auth", "APIキーが正しくありません。.env の GEMINI_API_KEY を確認し、起動し直してください。")
+	case errors.Is(err, ai.ErrNoRecord):
+		return newError(http.StatusUnprocessableEntity, "no_record", "この経歴と要件の組み合わせには、保存済みのAIの結果がありません。ほかの方法を選択してください。")
 	case errors.Is(err, ai.ErrFailed):
 		return newError(http.StatusBadGateway, "ai_failed", "AIの処理に失敗しました。再度お試しください。")
 	}

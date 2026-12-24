@@ -53,10 +53,11 @@ type handler struct {
 	store    Store
 	ai       ai.Provider
 	demoMode bool
+	recorded *ai.Recording
 }
 
 func New(s Store, provider ai.Provider, demoMode bool) *echo.Echo {
-	h := &handler{store: s, ai: provider, demoMode: demoMode}
+	h := &handler{store: s, ai: provider, demoMode: demoMode, recorded: ai.LoadRecording()}
 	e := echo.New()
 	e.HideBanner = true
 	e.HTTPErrorHandler = handleError

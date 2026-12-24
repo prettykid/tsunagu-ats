@@ -181,12 +181,15 @@ export interface SameName extends PoolMember {
   current: Current
 }
 
-export type AiMethod = 'ai' | 'keyword'
+export type AiMethod = 'ai' | 'recorded' | 'keyword'
 
 export interface AiInfo {
   model: string
   /** APIキーが設定されていて、AIを使えるか */
   available: boolean
+  /** 保存済みのAIの結果があるか */
+  recorded: boolean
+  recordedModel: string
   samples: { file: string; label: string; note: string }[]
 }
 

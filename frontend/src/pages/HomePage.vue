@@ -50,8 +50,8 @@ onMounted(load)
 </script>
 
 <template>
-  <h1>その必須要件は、本当に必須ですか。</h1>
-  <p class="lead">過去の応募者データで求人要件を見直し、埋もれていた候補者と再会する採用管理システムのPoCです。</p>
+  <h1>過去の応募者とのご縁を、次の求人へ</h1>
+  <p class="lead">求人の要件を変えると、過去の応募者のうち何名が対象になるかを試算できる、採用管理システムのPoCです。</p>
   <ElButton type="primary" size="large" @click="router.push('/jobs')">求人一覧へ</ElButton>
 
   <ol class="steps">

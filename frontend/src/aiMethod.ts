@@ -4,11 +4,15 @@ import { getAiInfo, type AiInfo, type AiMethod } from './api/client'
 const KEY = 'aiMethod'
 
 export const aiInfo = ref<AiInfo>()
-const selected = ref<AiMethod>(localStorage.getItem(KEY) === 'ai' ? 'ai' : 'keyword')
+const saved = localStorage.getItem(KEY)
+const selected = ref<AiMethod>(saved === 'ai' || saved === 'recorded' ? saved : 'keyword')
 
-/** 読み取りと判定に使う方法。APIキーがない場合は、常に語句の一致となる。 */
+const usable = (method: AiMethod) =>
+  method === 'keyword' || (method === 'ai' ? aiInfo.value?.available : aiInfo.value?.recorded) === true
+
+/** 読み取りと判定に使う方法。選択した方法を使えない場合は、語句の一致となる。 */
 export const aiMethod = computed<AiMethod>({
-  get: () => (aiInfo.value?.available ? selected.value : 'keyword'),
+  get: () => (usable(selected.value) ? selected.value : 'keyword'),
   set: (method) => {
     selected.value = method
     localStorage.setItem(KEY, method)
@@ -28,14 +32,24 @@ export function loadAiInfo(): Promise<void> {
   return loading
 }
 
-export const methodLabel: Record<AiMethod, string> = { ai: 'AI', keyword: '語句の一致' }
+export const methodLabel: Record<AiMethod, string> = { ai: 'AI', recorded: '保存済みのAIの結果', keyword: '語句の一致' }
 
-/** 保存された判定が、どの方法によるものか。 */
-export const methodOf = (model: string): AiMethod | 'sample' =>
-  model === 'mock' ? 'keyword' : model === 'sample' ? 'sample' : 'ai'
+/** 判定が、どの方法によるものか。 */
+export function methodOf(model: string): AiMethod | 'sample' {
+  if (model === 'mock') return 'keyword'
+  if (model === 'sample') return 'sample'
+  return model.startsWith('recorded:') ? 'recorded' : 'ai'
+}
 
 export function modelLabel(model: string): string {
-  const method = methodOf(model)
-  if (method === 'sample') return 'サンプルデータ（あらかじめ用意した判定）'
-  return method === 'ai' ? `AI（${model}）` : methodLabel.keyword
+  switch (methodOf(model)) {
+    case 'sample':
+      return 'サンプルデータ（あらかじめ用意した判定）'
+    case 'keyword':
+      return methodLabel.keyword
+    case 'recorded':
+      return `${methodLabel.recorded}（${model.replace('recorded:', '')}）`
+    default:
+      return `AI（${model}）`
+  }
 }

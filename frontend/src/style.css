@@ -1,0 +1,52 @@
+:root {
+  --el-color-primary: #1f5eff;
+  --el-color-primary-light-3: #628eff;
+  --el-color-primary-light-5: #8faeff;
+  --el-color-primary-light-7: #bccfff;
+  --el-color-primary-light-8: #d2dfff;
+  --el-color-primary-light-9: #e9efff;
+  --el-color-primary-dark-2: #194bcc;
+  --el-font-family: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  --text: #1c2330;
+  --muted: #5b6475;
+  --line: #e3e6eb;
+  --danger: #b42318;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f6f7f9;
+  color: var(--text);
+  font-family: var(--el-font-family);
+  line-height: 1.7;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 28px;
+  line-height: 1.4;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+p {
+  margin: 0;
+}
+
+.card {
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.muted {
+  color: var(--muted);
+}

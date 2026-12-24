@@ -1,0 +1,110 @@
+// Package httpapi はHTTPの入出力を担当する。
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
+
+	"github.com/prettykid/tsunagu-ats/backend/internal/demo"
+	"github.com/prettykid/tsunagu-ats/backend/internal/store"
+)
+
+// TenantID はログイン機能がないPoCで使う固定のテナント。
+const TenantID int64 = 1
+
+type Store interface {
+	Ping(ctx context.Context) error
+	Summary(ctx context.Context, tenantID int64) (store.Summary, error)
+	Reset(ctx context.Context, tenantID int64, data demo.Data) error
+}
+
+type handler struct {
+	store    Store
+	demoMode bool
+}
+
+func New(s Store, demoMode bool) *echo.Echo {
+	h := &handler{store: s, demoMode: demoMode}
+	e := echo.New()
+	e.HideBanner = true
+	e.HTTPErrorHandler = handleError
+	e.Use(middleware.Recover())
+	e.Use(middleware.BodyLimit("1M"))
+
+	api := e.Group("/api")
+	api.GET("/health", h.health)
+	api.GET("/summary", h.summary)
+	api.POST("/demo/reset", h.resetDemo)
+	return e
+}
+
+func (h *handler) health(c echo.Context) error {
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
+	defer cancel()
+	if err := h.store.Ping(ctx); err != nil {
+		return newError(http.StatusServiceUnavailable, "db_unavailable", "データベースに接続できません。")
+	}
+	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type summaryResponse struct {
+	store.Summary
+	DemoMode bool `json:"demoMode"`
+}
+
+func (h *handler) summary(c echo.Context) error {
+	s, err := h.store.Summary(c.Request().Context(), TenantID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, summaryResponse{s, h.demoMode})
+}
+
+func (h *handler) resetDemo(c echo.Context) error {
+	if !h.demoMode {
+		return newError(http.StatusForbidden, "demo_disabled", "デモモードが無効のため、初期化できません。")
+	}
+	if err := h.store.Reset(c.Request().Context(), TenantID, demo.Sample()); err != nil {
+		return err
+	}
+	return h.summary(c)
+}
+
+type apiError struct {
+	status  int
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *apiError) Error() string { return e.Code + ": " + e.Message }
+
+func newError(status int, code, message string) error {
+	return &apiError{status, code, message}
+}
+
+// handleError は内部エラーの詳細をログだけに残し、画面には返さない。
+func handleError(err error, c echo.Context) {
+	if c.Response().Committed {
+		return
+	}
+	res := &apiError{http.StatusInternalServerError, "internal", "処理に失敗しました。時間をおいて再度お試しください。"}
+	var ae *apiError
+	var he *echo.HTTPError
+	switch {
+	case errors.As(err, &ae):
+		res = ae
+	case errors.As(err, &he):
+		res = &apiError{he.Code, "http_error", http.StatusText(he.Code)}
+	default:
+		slog.Error("request failed", "method", c.Request().Method, "path", c.Path(), "error", err)
+	}
+	if err := c.JSON(res.status, map[string]any{"error": res}); err != nil {
+		slog.Error("write response failed", "error", err)
+	}
+}

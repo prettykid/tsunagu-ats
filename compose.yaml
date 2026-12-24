@@ -1,0 +1,57 @@
+name: tsunagu-ats
+
+# ローカルでの確認専用です。ポートは自分のPCからだけ接続できます。
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: tsunagu
+      MYSQL_USER: tsunagu
+      MYSQL_PASSWORD: ${DB_PASSWORD:-tsunagu_local}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "127.0.0.1:${DB_PORT:-13306}:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # 初期化中の一時サーバーに反応しないよう、TCPで確認する
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -utsunagu -p\"$$MYSQL_PASSWORD\" -e 'SELECT 1' tsunagu"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  api:
+    build: ./backend
+    environment:
+      DB_ADDR: db:3306
+      DB_NAME: tsunagu
+      DB_USER: tsunagu
+      DB_PASSWORD: ${DB_PASSWORD:-tsunagu_local}
+      DEMO_MODE: ${DEMO_MODE:-true}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  db-data:

@@ -70,6 +70,8 @@ type Application struct {
 	Source    string `json:"source"`
 	Reason    string `json:"reason"`
 	DecidedOn string `json:"decidedOn"`
+	// Model は判定に使ったモデル。語句の一致は mock、サンプルデータは sample、判定がなければ空となる。
+	Model string `json:"model"`
 	// Items は判定がまだない場合に空となる。
 	Items []MatchItem `json:"items"`
 }
@@ -81,6 +83,8 @@ type CandidateDetail struct {
 	Current      Current       `json:"current"`
 	TotalMonths  int           `json:"totalMonths"`
 	Applications []Application `json:"applications"`
+	// SameNames は、未確定の場合だけ返す。同じ人かどうかは担当者が判断する。
+	SameNames []SameName `json:"sameNames"`
 }
 
 // ApplicationRow は応募者一覧の1行。MustMet は判定がまだない場合に nil となる。
@@ -136,7 +140,7 @@ ORDER BY a.status = 'offer', a.id`, tenantID)
 }
 
 func (s *Store) GetCandidate(ctx context.Context, tenantID, candidateID int64) (CandidateDetail, error) {
-	d := CandidateDetail{ID: candidateID, Applications: []Application{}}
+	d := CandidateDetail{ID: candidateID, Applications: []Application{}, SameNames: []SameName{}}
 	var err error
 	if d.Profile, d.Confirmed, err = loadProfile(ctx, s.db, tenantID, candidateID); err != nil {
 		return d, err
@@ -144,6 +148,11 @@ func (s *Store) GetCandidate(ctx context.Context, tenantID, candidateID int64) (
 	if err := s.db.QueryRowContext(ctx, `SELECT `+currentColumns+` FROM candidates c `+currentJoins+` WHERE c.tenant_id = ? AND c.id = ?`,
 		tenantID, candidateID).Scan(&d.Current.Status, &d.Current.JobTitle); err != nil {
 		return d, err
+	}
+	if !d.Confirmed {
+		if d.SameNames, err = s.listSameName(ctx, tenantID, candidateID); err != nil {
+			return d, err
+		}
 	}
 	periods := make([]career.Period, len(d.Experiences))
 	for i, e := range d.Experiences {
@@ -153,7 +162,7 @@ func (s *Store) GetCandidate(ctx context.Context, tenantID, candidateID int64) (
 
 	rows, err := s.db.QueryContext(ctx, `
 SELECT a.id, a.job_id, j.title, a.status, a.source, a.reason,
-  COALESCE(DATE_FORMAT(a.decided_on, '%Y-%m-%d'), ''), r.id, r.kind, r.text, i.verdict, i.evidence
+  COALESCE(DATE_FORMAT(a.decided_on, '%Y-%m-%d'), ''), COALESCE(m.model, ''), r.id, r.kind, r.text, i.verdict, i.evidence
 FROM applications a
 JOIN jobs j ON j.id = a.job_id AND j.tenant_id = a.tenant_id
 LEFT JOIN match_results m ON m.tenant_id = a.tenant_id AND m.candidate_id = a.candidate_id AND m.job_id = a.job_id
@@ -169,7 +178,7 @@ ORDER BY a.id DESC, r.sort_order`, tenantID, candidateID)
 		a := Application{Items: []MatchItem{}}
 		var reqID sql.NullInt64
 		var kind, text, verdict, evidence sql.NullString
-		if err := rows.Scan(&a.ID, &a.JobID, &a.JobTitle, &a.Status, &a.Source, &a.Reason, &a.DecidedOn,
+		if err := rows.Scan(&a.ID, &a.JobID, &a.JobTitle, &a.Status, &a.Source, &a.Reason, &a.DecidedOn, &a.Model,
 			&reqID, &kind, &text, &verdict, &evidence); err != nil {
 			return d, err
 		}
@@ -199,18 +208,11 @@ func (s *Store) ConfirmCandidate(ctx context.Context, tenantID, candidateID int6
  WHERE tenant_id = ? AND id = ?`, p.Name, p.Summary, tenantID, candidateID); err != nil {
 			return err
 		}
-		if old.Summary == p.Summary && slices.Equal(old.Experiences, p.Experiences) && sameSet(old.Skills, p.Skills) {
+		if sameContent(old, p) {
 			return nil
 		}
-		for _, q := range []string{
-			`DELETE i FROM match_items i JOIN match_results m ON m.id = i.match_result_id WHERE m.tenant_id = ? AND m.candidate_id = ?`,
-			`DELETE FROM match_results WHERE tenant_id = ? AND candidate_id = ?`,
-			`DELETE FROM candidate_skills WHERE tenant_id = ? AND candidate_id = ?`,
-			`DELETE FROM candidate_experiences WHERE tenant_id = ? AND candidate_id = ?`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, tenantID, candidateID); err != nil {
-				return err
-			}
+		if err := clearProfileItems(ctx, tx, tenantID, candidateID); err != nil {
+			return err
 		}
 		return insertProfileItems(ctx, tx, tenantID, candidateID, p)
 	})
@@ -397,6 +399,21 @@ func loadProfile(ctx context.Context, q queryer, tenantID, candidateID int64) (P
 		p.Skills = append(p.Skills, name)
 	}
 	return p, confirmed, skills.Err()
+}
+
+// clearProfileItems は経歴とスキル、およびそれに基づく判定を削除する。
+func clearProfileItems(ctx context.Context, tx *sql.Tx, tenantID, candidateID int64) error {
+	for _, q := range []string{
+		`DELETE i FROM match_items i JOIN match_results m ON m.id = i.match_result_id WHERE m.tenant_id = ? AND m.candidate_id = ?`,
+		`DELETE FROM match_results WHERE tenant_id = ? AND candidate_id = ?`,
+		`DELETE FROM candidate_skills WHERE tenant_id = ? AND candidate_id = ?`,
+		`DELETE FROM candidate_experiences WHERE tenant_id = ? AND candidate_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, tenantID, candidateID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func insertProfileItems(ctx context.Context, tx *sql.Tx, tenantID, candidateID int64, p Profile) error {

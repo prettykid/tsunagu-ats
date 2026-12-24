@@ -3,12 +3,14 @@ import { ElButton, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup, ElTag }
 import { computed, ref, watch } from 'vue'
 import {
   addToSelection,
+  matchCandidate,
   setMustRequirements,
   simulate,
   type JobDetail,
   type Simulation,
   type SimulationCandidate,
 } from '../api/client'
+import { aiMethod, methodLabel, modelLabel } from '../aiMethod'
 import { MAX_ACTIVE_PER_JOB, yearMonth } from '../labels'
 import EvidenceList from './EvidenceList.vue'
 
@@ -80,6 +82,29 @@ function reset() {
   void run()
 }
 
+const progress = ref('')
+/** 1名ずつ照合する。途中で失敗しても、終わった人の判定は残る。 */
+async function matchAll() {
+  const jobId = props.job.id
+  const targets = result.value?.unevaluated ?? []
+  const method = aiMethod.value // 途中で切り替えても、最後まで同じ方法を使う
+  busy.value = true
+  try {
+    for (const [i, c] of targets.entries()) {
+      progress.value = `${targets.length}名のうち ${i + 1}人目を照合しています…`
+      await matchCandidate(jobId, c.candidateId, method)
+      if (jobId !== props.job.id) return
+    }
+    ElMessage.success(`${targets.length}名を照合しました。`)
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    progress.value = ''
+    busy.value = false
+    void run()
+  }
+}
+
 async function apply() {
   try {
     await ElMessageBox.confirm(
@@ -115,8 +140,15 @@ async function add(c: SimulationCandidate) {
   }
 }
 
-const withText = (items: SimulationCandidate['items']) =>
-  items.map((i) => ({ ...i, text: props.job.requirements.find((r) => r.id === i.requirementId)?.text ?? '' }))
+/** 要件の文章と、試算した条件での区分を加える。必須を先に並べる。 */
+function evidence(items: SimulationCandidate['items']) {
+  const rows = items.map((i) => ({
+    ...i,
+    text: props.job.requirements.find((r) => r.id === i.requirementId)?.text ?? '',
+    kind: result.value?.requirements.find((r) => r.requirementId === i.requirementId)?.must ? ('must' as const) : ('want' as const),
+  }))
+  return [...rows.filter((r) => r.kind === 'must'), ...rows.filter((r) => r.kind === 'want')]
+}
 
 // 要件が変わったら試算をやり直す。応募者の追加だけなら、切り替えた条件を保つ。
 watch(
@@ -149,6 +181,10 @@ watch(
           ほかの求人に応募した {{ total }}名の内訳：<span v-for="b in breakdown" :key="b.label">{{ b.label }} {{ b.count }}名</span>
         </p>
       </div>
+      <p v-if="result.unevaluated.length" class="rematch">
+        <ElButton type="primary" plain :loading="busy" @click="matchAll">未照合の{{ result.unevaluated.length }}名を照合する（{{ methodLabel[aiMethod] }}）</ElButton>
+        <span class="muted" role="status">{{ progress || '照合すると、上の人数に加わります。' }}</span>
+      </p>
 
       <ul class="requirements">
         <li v-for="r in rows" :key="r.id">
@@ -194,7 +230,8 @@ watch(
             </div>
             <details>
               <summary>根拠を見る</summary>
-              <EvidenceList :items="withText(c.items)" />
+              <EvidenceList :items="evidence(c.items)" />
+              <p class="muted method">判定方法：{{ modelLabel(c.model) }}</p>
             </details>
           </li>
         </ul>
@@ -235,6 +272,14 @@ h3 {
   gap: 0 24px;
   margin: 12px 0;
 }
+.rematch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
 .breakdown {
   font-size: 14px;
 }
@@ -254,6 +299,9 @@ h3 {
   border-top: 1px solid var(--line);
 }
 .effect {
+  font-size: 14px;
+}
+.method {
   font-size: 14px;
 }
 .actions {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prettykid/tsunagu-ats/backend/internal/ai"
 	"github.com/prettykid/tsunagu-ats/backend/internal/demo"
 	"github.com/prettykid/tsunagu-ats/backend/internal/store"
 )
@@ -47,7 +48,7 @@ func TestAPI(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &fakeStore{err: tt.err}
 			rec := httptest.NewRecorder()
-			New(f, tt.demoMode).ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+			New(f, ai.Mock{}, tt.demoMode).ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
 			body := rec.Body.String()
 			if rec.Code != tt.status || !strings.Contains(body, tt.contains) {
 				t.Errorf("status = %d, body = %s", rec.Code, body)

@@ -25,6 +25,7 @@ type Candidate struct {
 	LastJobTitle  string `json:"lastJobTitle"`
 	LastDecidedOn string `json:"lastDecidedOn"`
 	LastReason    string `json:"lastReason"`
+	Model         string `json:"model"` // 判定に使ったモデル
 	Items         []Item `json:"items"`
 }
 

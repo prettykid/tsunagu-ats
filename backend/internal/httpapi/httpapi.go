@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
+	"github.com/prettykid/tsunagu-ats/backend/internal/ai"
 	"github.com/prettykid/tsunagu-ats/backend/internal/demo"
 	"github.com/prettykid/tsunagu-ats/backend/internal/simulator"
 	"github.com/prettykid/tsunagu-ats/backend/internal/store"
@@ -40,15 +41,22 @@ type Store interface {
 	ListPool(ctx context.Context, tenantID int64) ([]store.PoolMember, error)
 	ListExcluded(ctx context.Context, tenantID int64) ([]store.PoolMember, error)
 	RemoveFromPool(ctx context.Context, tenantID, candidateID int64) error
+
+	CheckAcceptable(ctx context.Context, tenantID, jobID int64) error
+	Register(ctx context.Context, tenantID, jobID int64, source string, p store.Profile) (int64, error)
+	Merge(ctx context.Context, tenantID, fromID, intoID int64) error
+	MatchTarget(ctx context.Context, tenantID, jobID, candidateID int64) (store.Profile, error)
+	SaveMatch(ctx context.Context, tenantID, jobID, candidateID int64, used store.Profile, model, promptVersion string, items []store.MatchItem) error
 }
 
 type handler struct {
 	store    Store
+	ai       ai.Provider
 	demoMode bool
 }
 
-func New(s Store, demoMode bool) *echo.Echo {
-	h := &handler{store: s, demoMode: demoMode}
+func New(s Store, provider ai.Provider, demoMode bool) *echo.Echo {
+	h := &handler{store: s, ai: provider, demoMode: demoMode}
 	e := echo.New()
 	e.HideBanner = true
 	e.HTTPErrorHandler = handleError
@@ -66,7 +74,12 @@ func New(s Store, demoMode bool) *echo.Echo {
 	api.PUT("/jobs/:id/must-requirements", h.setMustRequirements)
 	api.POST("/jobs/:id/simulate", h.simulate)
 	api.POST("/jobs/:id/applications", h.addToSelection)
+	api.GET("/ai", h.aiInfo)
+	api.GET("/samples/:file", h.samplePDF)
+	api.POST("/jobs/:id/match", h.match)
 	api.GET("/candidates", h.listCandidates)
+	api.POST("/candidates", h.registerCandidate)
+	api.POST("/candidates/:id/merge", h.mergeCandidate)
 	api.GET("/candidates/:id", h.getCandidate)
 	api.PUT("/candidates/:id", h.confirmCandidate)
 	api.PATCH("/applications/:id", h.changeStatus)

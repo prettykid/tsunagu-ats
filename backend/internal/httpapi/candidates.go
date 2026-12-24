@@ -200,6 +200,16 @@ func candidateError(err error) error {
 		return newError(http.StatusNotFound, "not_found", "応募者が見つかりません。")
 	case errors.Is(err, store.ErrNotConfirmed):
 		return newError(http.StatusConflict, "not_confirmed", "経歴の内容を確定してから、選考を進めてください。")
+	case errors.Is(err, store.ErrNotMatchable):
+		return newError(http.StatusConflict, "not_matchable", "この応募者は、この求人の照合の対象ではありません。")
+	case errors.Is(err, store.ErrStale):
+		return newError(http.StatusConflict, "stale", "照合中に経歴が変更されました。もう一度照合してください。")
+	case errors.Is(err, store.ErrConfirmed):
+		return newError(http.StatusConflict, "already_confirmed", "すでに確定した応募者はまとめられません。")
+	case errors.Is(err, store.ErrInSelection):
+		return newError(http.StatusConflict, "in_selection", "登録済みの人が選考中または内定のため、まとめられません。")
+	case errors.Is(err, store.ErrApplied):
+		return newError(http.StatusConflict, "already_applied", "登録済みの人は、この求人にすでに応募しています。")
 	case errors.Is(err, store.ErrInvalidTransition):
 		return newError(http.StatusConflict, "invalid_transition", "選考状況がすでに変わっています。画面を再読み込みしてください。")
 	case errors.Is(err, store.ErrPoolLimit):

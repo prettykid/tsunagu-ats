@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ElButton, ElTag } from 'element-plus'
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { listApplications, type ApplicationRow } from '../api/client'
 import { applicationStatusLabel, sourceLabel } from '../labels'
 
 const rows = ref<ApplicationRow[]>()
 const error = ref('')
+const router = useRouter()
 
 async function load() {
   error.value = ''
@@ -20,7 +22,10 @@ onMounted(load)
 </script>
 
 <template>
-  <h1>応募者</h1>
+  <header>
+    <h1>応募者</h1>
+    <ElButton type="primary" @click="router.push('/applicants/new')">応募者を登録</ElButton>
+  </header>
   <p v-if="error" class="card error" role="alert">
     {{ error }} <ElButton size="small" @click="load">再読み込み</ElButton>
   </p>
@@ -54,6 +59,11 @@ onMounted(load)
 </template>
 
 <style scoped>
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
 table {
   min-width: 680px;
 }

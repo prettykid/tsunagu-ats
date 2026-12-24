@@ -34,6 +34,9 @@ export const MAX_ACTIVE_PER_JOB = 3
 /** 2024-04 または 2024-04-01 を 2024/04 と表示する。 */
 export const yearMonth = (date: string) => date.slice(0, 7).replace('-', '/')
 
+export const periodLabel = (startYm: string, endYm: string) =>
+  `${startYm ? yearMonth(startYm) : '不明'} 〜 ${endYm ? yearMonth(endYm) : '現在'}`
+
 export function duration(months: number): string {
   const years = Math.floor(months / 12)
   const rest = months % 12

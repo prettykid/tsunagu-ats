@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import MethodSwitch from './components/MethodSwitch.vue'
 
 const route = useRoute()
 const menu = [
@@ -25,6 +26,7 @@ const active = computed(() => {
           {{ m.label }}
         </RouterLink>
       </nav>
+      <MethodSwitch />
     </aside>
     <main><RouterView /></main>
   </div>

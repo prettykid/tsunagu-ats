@@ -6,6 +6,7 @@ import HomePage from '../pages/HomePage.vue'
 import JobDetailPage from '../pages/JobDetailPage.vue'
 import JobsPage from '../pages/JobsPage.vue'
 import NotFoundPage from '../pages/NotFoundPage.vue'
+import RegisterPage from '../pages/RegisterPage.vue'
 import TalentPoolPage from '../pages/TalentPoolPage.vue'
 
 export const router = createRouter({
@@ -15,6 +16,7 @@ export const router = createRouter({
     { path: '/jobs', component: JobsPage },
     { path: '/jobs/:id(\\d+)', component: JobDetailPage, props: (route) => ({ id: Number(route.params.id) }) },
     { path: '/applicants', component: ApplicantsPage },
+    { path: '/applicants/new', component: RegisterPage },
     {
       path: '/candidates/:id(\\d+)',
       component: CandidatePage,

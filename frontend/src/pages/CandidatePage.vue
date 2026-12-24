@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { ElButton, ElMessage, ElTag } from 'element-plus'
 import { ref, watch } from 'vue'
-import { getCandidate, getJob, type CandidateDetail } from '../api/client'
+import { useRouter } from 'vue-router'
+import { getCandidate, getJob, matchCandidate, type Application, type CandidateDetail } from '../api/client'
+import { aiMethod } from '../aiMethod'
 import ApplicationCard from '../components/ApplicationCard.vue'
 import ProfileForm from '../components/ProfileForm.vue'
-import { currentLabel, duration, yearMonth } from '../labels'
+import SameNameNotice from '../components/SameNameNotice.vue'
+import { currentLabel, duration, isFinished, periodLabel } from '../labels'
 
 const props = defineProps<{ id: number; from?: string; jobId?: number }>()
 const candidate = ref<CandidateDetail>()
 const error = ref('')
 const editing = ref(false)
+const matchingId = ref<number>()
+const router = useRouter()
 const back = ref({ to: '/applicants', label: '応募者一覧' })
 
 async function load() {
@@ -37,10 +42,31 @@ async function loadBack() {
   } else back.value = { to: '/applicants', label: '応募者一覧' }
 }
 
-function onSaved(saved: CandidateDetail) {
+/** 判定に失敗しても、確定した経歴は残る。担当者は「判定する」でやり直せる。 */
+async function match(a: Application) {
+  const { id } = props
+  matchingId.value = a.id
+  try {
+    await matchCandidate(a.jobId, id, aiMethod.value)
+    const res = await getCandidate(id)
+    if (id === props.id) candidate.value = res
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    matchingId.value = undefined
+  }
+}
+
+async function onSaved(saved: CandidateDetail) {
   candidate.value = saved
   editing.value = false
   ElMessage.success('経歴の内容を確定しました。')
+  const waiting = saved.applications.find((a) => !isFinished(a.status) && a.items.length === 0)
+  if (waiting) await match(waiting)
+}
+
+async function onMerged(saved: CandidateDetail) {
+  await router.replace(`/candidates/${saved.id}`)
 }
 
 watch(() => props.id, load, { immediate: true })
@@ -62,6 +88,7 @@ watch(() => [props.from, props.jobId], loadBack, { immediate: true })
       </ElTag>
     </h1>
     <p class="current">現在の状況：<strong>{{ currentLabel(candidate.current) }}</strong></p>
+    <SameNameNotice v-if="candidate.sameNames.length" :candidate="candidate" @merged="onMerged" />
     <div class="columns">
       <section class="card">
         <header>
@@ -70,7 +97,7 @@ watch(() => [props.from, props.jobId], loadBack, { immediate: true })
         </header>
         <template v-if="editing || !candidate.confirmed">
           <p v-if="!candidate.confirmed" class="muted intro">
-            AIが読み取った内容です。履歴書と見比べて、必要なら直してから確定してください。
+            AIが読み取った内容です。職務経歴書と見比べて、必要なら直してから確定してください。
           </p>
           <ProfileForm :key="candidate.id" :candidate="candidate" @saved="onSaved" @cancel="editing = false" />
         </template>
@@ -86,7 +113,7 @@ watch(() => [props.from, props.jobId], loadBack, { immediate: true })
           <ol>
             <li v-for="(e, i) in candidate.experiences" :key="i">
               <p class="muted period">
-                {{ e.startYm ? yearMonth(e.startYm) : '不明' }} 〜 {{ e.endYm ? yearMonth(e.endYm) : '現在' }}
+                {{ periodLabel(e.startYm, e.endYm) }}
               </p>
               <strong>{{ e.company }}</strong><template v-if="e.role">・{{ e.role }}</template>
               <p class="text">{{ e.description }}</p>
@@ -101,7 +128,9 @@ watch(() => [props.from, props.jobId], loadBack, { immediate: true })
           :key="a.id"
           class="card"
           :application="a"
-          :confirmed="candidate.confirmed"
+          :candidate="candidate"
+          :matching="matchingId === a.id"
+          @match="match(a)"
           @updated="candidate = $event"
         />
       </div>

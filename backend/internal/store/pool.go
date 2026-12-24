@@ -25,7 +25,7 @@ const eligible = inPool + `
 func (s *Store) PoolCandidates(ctx context.Context, tenantID, jobID int64) ([]simulator.Candidate, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT c.id, c.name, j.title, COALESCE(DATE_FORMAT(l.decided_on, '%Y-%m-%d'), ''), l.reason,
-  i.requirement_id, i.verdict, i.evidence
+  COALESCE(m.model, ''), i.requirement_id, i.verdict, i.evidence
 FROM candidates c
 JOIN applications l ON l.id = (
   SELECT p.id FROM applications p WHERE p.tenant_id = c.tenant_id AND p.candidate_id = c.id AND p.status = 'pooled'
@@ -44,7 +44,7 @@ ORDER BY c.id, i.requirement_id`, jobID, tenantID, jobID)
 		c := simulator.Candidate{Items: []simulator.Item{}}
 		var reqID sql.NullInt64
 		var verdict, evidence sql.NullString
-		if err := rows.Scan(&c.ID, &c.Name, &c.LastJobTitle, &c.LastDecidedOn, &c.LastReason, &reqID, &verdict, &evidence); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.LastJobTitle, &c.LastDecidedOn, &c.LastReason, &c.Model, &reqID, &verdict, &evidence); err != nil {
 			return nil, err
 		}
 		if n := len(cs); n == 0 || cs[n-1].ID != c.ID {

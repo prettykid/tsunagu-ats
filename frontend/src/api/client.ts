@@ -58,7 +58,9 @@ async function request<T>(path: string, method = 'GET', data?: unknown): Promise
   try {
     res = await fetch(`/api${path}`, {
       method,
-      ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+      ...(data !== undefined
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+        : {}),
     })
   } catch {
     throw new Error('サーバーに接続できません。')
@@ -98,6 +100,7 @@ export interface PoolMember {
 }
 
 export interface SimulationCandidate extends PoolMember {
+  model: string
   items: { requirementId: number; verdict: Verdict; evidence: string }[]
   category: 'matched' | 'needs_check'
   isNew: boolean
@@ -159,6 +162,8 @@ export interface Application {
   source: ApplicationSource
   reason: string
   decidedOn: string
+  /** 判定に使ったモデル。判定がなければ空 */
+  model: string
   items: MatchItem[]
 }
 
@@ -168,6 +173,21 @@ export interface CandidateDetail extends Profile {
   current: Current
   totalMonths: number
   applications: Application[]
+  /** 未確定の場合だけ、氏名が同じ登録済みの人が入る。 */
+  sameNames: SameName[]
+}
+
+export interface SameName extends PoolMember {
+  current: Current
+}
+
+export type AiMethod = 'ai' | 'keyword'
+
+export interface AiInfo {
+  model: string
+  /** APIキーが設定されていて、AIを使えるか */
+  available: boolean
+  samples: { file: string; label: string; note: string }[]
 }
 
 export const listApplications = () => request<{ applications: ApplicationRow[] }>('/candidates')
@@ -179,3 +199,11 @@ export const changeStatus = (applicationId: number, status: ApplicationStatus, r
 export const listPool = () => request<{ members: PoolMember[]; limit: number }>('/talent-pool')
 export const listExcluded = () => request<{ members: PoolMember[] }>('/excluded')
 export const removeFromPool = (candidateId: number) => request<void>(`/talent-pool/${candidateId}`, 'DELETE')
+
+export const getAiInfo = () => request<AiInfo>('/ai')
+export const registerCandidate = (jobId: number, source: ApplicationSource, sample: string, method: AiMethod) =>
+  request<CandidateDetail>('/candidates', 'POST', { jobId, source, sample, method })
+export const mergeCandidate = (id: number, intoCandidateId: number) =>
+  request<CandidateDetail>(`/candidates/${id}/merge`, 'POST', { intoCandidateId })
+export const matchCandidate = (jobId: number, candidateId: number, method: AiMethod) =>
+  request<{ items: MatchItem[] }>(`/jobs/${jobId}/match`, 'POST', { candidateId, method })

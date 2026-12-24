@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prettykid/tsunagu-ats/backend/internal/ai"
 	"github.com/prettykid/tsunagu-ats/backend/internal/config"
 	"github.com/prettykid/tsunagu-ats/backend/internal/demo"
 	"github.com/prettykid/tsunagu-ats/backend/internal/httpapi"
@@ -50,11 +51,12 @@ func run() error {
 		}
 	}
 
-	e := httpapi.New(st, cfg.DemoMode)
+	provider := ai.New(cfg.GeminiKey, cfg.GeminiModel)
+	e := httpapi.New(st, provider, cfg.DemoMode)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: e, ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	slog.Info("server started", "addr", cfg.ListenAddr, "demo", cfg.DemoMode)
+	slog.Info("server started", "addr", cfg.ListenAddr, "demo", cfg.DemoMode, "ai", provider.Model())
 
 	select {
 	case err := <-errc:

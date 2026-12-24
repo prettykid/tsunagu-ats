@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getJob, type Job, type JobDetail } from '../api/client'
 import JobEditDialog from '../components/JobEditDialog.vue'
+import RequirementSimulator from '../components/RequirementSimulator.vue'
 import { confirmDeleteJob } from '../composables/useDeleteJob'
 import { applicationStatusLabel, jobStatusLabel, MAX_ACTIVE_PER_JOB, sourceLabel } from '../labels'
 
@@ -60,6 +61,7 @@ watch(() => props.id, load, { immediate: true })
         </template>
       </dl>
     </section>
+    <RequirementSimulator class="card" :job="job" @updated="job = $event" />
     <section class="card">
       <h2>この求人の応募者（選考中 {{ job.activeCount }}/{{ MAX_ACTIVE_PER_JOB }}名）</h2>
       <p v-if="job.applicants.length === 0" class="muted">応募者はまだいません。</p>
@@ -75,7 +77,7 @@ watch(() => props.id, load, { immediate: true })
       </ul>
     </section>
   </template>
-  <JobEditDialog v-model="editing" @saved="load" />
+  <JobEditDialog v-model="editing" @saved="job = $event" />
 </template>
 
 <style scoped>
@@ -111,9 +113,6 @@ dt {
 dd {
   grid-column: 2;
   margin: 0;
-}
-dt + dd {
-  grid-row: auto;
 }
 ul {
   margin: 0;

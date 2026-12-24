@@ -160,6 +160,12 @@ func jobError(err error) error {
 		return newError(http.StatusNotFound, "not_found", "求人が見つかりません。削除された可能性があります。")
 	case errors.Is(err, store.ErrJobLimit):
 		return newError(http.StatusConflict, "limit_exceeded", fmt.Sprintf("求人は%d件まで登録できます。", store.MaxJobs))
+	case errors.Is(err, store.ErrActiveLimit):
+		return newError(http.StatusConflict, "limit_exceeded", fmt.Sprintf("選考中の応募者は1求人につき%d名までです。", store.MaxActivePerJob))
+	case errors.Is(err, store.ErrJobClosed):
+		return newError(http.StatusConflict, "job_closed", "募集終了の求人には応募者を追加できません。")
+	case errors.Is(err, store.ErrNotEligible):
+		return newError(http.StatusConflict, "not_eligible", "この応募者は追加できません。すでに選考中か、タレントプールから外れた可能性があります。")
 	}
 	return err
 }

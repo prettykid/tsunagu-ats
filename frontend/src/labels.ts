@@ -1,4 +1,4 @@
-import type { ApplicationSource, ApplicationStatus, JobStatus } from './api/client'
+import type { ApplicationSource, ApplicationStatus, JobStatus, Verdict } from './api/client'
 
 export const jobStatusLabel: Record<JobStatus, string> = { open: '募集中', closed: '募集終了' }
 
@@ -17,5 +17,7 @@ export const sourceLabel: Record<ApplicationSource, string> = {
   referral: 'リファラル',
   rediscovery: '再会',
 }
+
+export const verdictLabel: Record<Verdict, string> = { met: '充足', unmet: '不足', unknown: '不明' }
 
 export const MAX_ACTIVE_PER_JOB = 3

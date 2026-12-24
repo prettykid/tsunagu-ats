@@ -12,6 +12,7 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 
 	"github.com/prettykid/tsunagu-ats/backend/internal/demo"
+	"github.com/prettykid/tsunagu-ats/backend/internal/simulator"
 	"github.com/prettykid/tsunagu-ats/backend/internal/store"
 )
 
@@ -28,6 +29,9 @@ type Store interface {
 	CreateJob(ctx context.Context, tenantID int64, in store.JobInput) (int64, error)
 	UpdateJob(ctx context.Context, tenantID, jobID int64, in store.JobInput) error
 	DeleteJob(ctx context.Context, tenantID, jobID int64) error
+
+	PoolCandidates(ctx context.Context, tenantID, jobID int64) ([]simulator.Candidate, error)
+	AddToSelection(ctx context.Context, tenantID, jobID, candidateID int64) error
 }
 
 type handler struct {
@@ -52,6 +56,8 @@ func New(s Store, demoMode bool) *echo.Echo {
 	api.GET("/jobs/:id", h.getJob)
 	api.PUT("/jobs/:id", h.updateJob)
 	api.DELETE("/jobs/:id", h.deleteJob)
+	api.POST("/jobs/:id/simulate", h.simulate)
+	api.POST("/jobs/:id/applications", h.addToSelection)
 	return e
 }
 

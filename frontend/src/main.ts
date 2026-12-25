@@ -1,18 +1,11 @@
-import { createApp } from 'vue'
-import 'element-plus/es/components/alert/style/css'
-import 'element-plus/es/components/button/style/css'
-import 'element-plus/es/components/dialog/style/css'
-import 'element-plus/es/components/form/style/css'
-import 'element-plus/es/components/form-item/style/css'
-import 'element-plus/es/components/input/style/css'
-import 'element-plus/es/components/message/style/css'
-import 'element-plus/es/components/message-box/style/css'
-import 'element-plus/es/components/radio/style/css'
-import 'element-plus/es/components/radio-button/style/css'
-import 'element-plus/es/components/radio-group/style/css'
-import 'element-plus/es/components/tag/style/css'
 import './style.css'
+import { addCollection } from '@iconify/vue'
+import ui from '@nuxt/ui/vue-plugin'
+import { createApp } from 'vue'
 import App from './App.vue'
+import lucide from './icons.json'
 import { router } from './router'
 
-createApp(App).use(router).mount('#app')
+// アイコンは外部から取得せず、使う分だけを同梱する（Lucide, ISC License）。
+addCollection(lucide)
+createApp(App).use(router).use(ui).mount('#app')

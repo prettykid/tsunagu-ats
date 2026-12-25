@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ElButton, ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import PageShell from '../components/PageShell.vue'
+import SectionCard from '../components/SectionCard.vue'
+import LoadError from '../components/LoadError.vue'
+import PersonAvatar from '../components/PersonAvatar.vue'
+import { confirm } from '../confirm'
+import { useNotify } from '../notify'
 import { computed, ref, watch } from 'vue'
 import { getJob, setJobStatus, type JobDetail } from '../api/client'
 import RequirementSimulator from '../components/RequirementSimulator.vue'
@@ -8,10 +13,15 @@ import { applicationStatusLabel, currentLabel, isFinished, jobStatusLabel, MAX_A
 const props = defineProps<{ id: number }>()
 const job = ref<JobDetail>()
 const error = ref('')
+const notify = useNotify()
 
 const must = computed(() => job.value?.requirements.filter((r) => r.kind === 'must') ?? [])
 const want = computed(() => job.value?.requirements.filter((r) => r.kind === 'want') ?? [])
-const ongoing = computed(() => job.value?.applicants.filter((a) => !isFinished(a.status)) ?? [])
+/** 内定は選考中と分けて表示する。 */
+const lists = computed(() => [
+  { title: '選考中', people: job.value?.applicants.filter((a) => !isFinished(a.status) && a.status !== 'offer') ?? [] },
+  { title: '内定', people: job.value?.applicants.filter((a) => a.status === 'offer') ?? [] },
+])
 const finished = computed(() => job.value?.applicants.filter((a) => isFinished(a.status)) ?? [])
 
 async function load() {
@@ -28,22 +38,19 @@ async function load() {
 
 async function toggleStatus(current: JobDetail) {
   const closing = current.status === 'open'
-  try {
-    await ElMessageBox.confirm(
-      closing
-        ? '新しい応募者を選考に追加できなくなります。選考中の応募者の選考は続けられます。'
-        : '応募者を選考に追加できるようになります。',
-      closing ? '募集を終了しますか？' : '募集を再開しますか？',
-      { confirmButtonText: closing ? '終了する' : '再開する', cancelButtonText: 'キャンセル' },
-    )
-  } catch {
-    return
-  }
+  const ok = await confirm({
+    title: closing ? '募集を終了しますか？' : '募集を再開しますか？',
+    message: closing
+      ? '新しい応募者を選考に追加できなくなります。選考中の応募者の選考は続けられます。'
+      : '応募者を選考に追加できるようになります。',
+    confirmLabel: closing ? '終了する' : '再開する',
+  })
+  if (!ok) return
   try {
     job.value = await setJobStatus(current.id, closing ? 'closed' : 'open')
-    ElMessage.success(closing ? '募集を終了しました。' : '募集を再開しました。')
+    notify.success(closing ? '募集を終了しました。' : '募集を再開しました。')
   } catch (e) {
-    ElMessage.error((e as Error).message)
+    notify.error((e as Error).message)
   }
 }
 
@@ -51,111 +58,67 @@ watch(() => props.id, load, { immediate: true })
 </script>
 
 <template>
-  <nav class="breadcrumb" aria-label="パンくず">
-    <RouterLink to="/jobs">求人一覧</RouterLink><template v-if="job"> › {{ job.title }}</template>
-  </nav>
-  <p v-if="error" class="card error" role="alert">{{ error }}</p>
-  <template v-if="job">
-    <header>
-      <h1>{{ job.title }}</h1>
-      <ElButton @click="toggleStatus(job)">{{ job.status === 'open' ? '募集を終了' : '募集を再開' }}</ElButton>
-    </header>
-    <section class="card">
-      <p class="muted">{{ jobStatusLabel[job.status] }}</p>
-      <p v-if="job.description" class="description">{{ job.description }}</p>
-      <dl>
-        <dt>必須</dt>
-        <dd v-for="r in must" :key="r.id">{{ r.text }}</dd>
-        <template v-if="want.length">
-          <dt>歓迎</dt>
-          <dd v-for="r in want" :key="r.id">{{ r.text }}</dd>
-        </template>
-      </dl>
-    </section>
-    <RequirementSimulator class="card" :job="job" @updated="job = $event" />
-    <section class="card">
-      <h2>この求人の応募者（{{ job.applicants.length }}名）</h2>
-      <p class="muted">選考中は{{ job.activeCount }}名です。同時に選考できるのは{{ MAX_ACTIVE_PER_JOB }}名までです。</p>
-      <p v-if="job.applicants.length === 0" class="muted">応募者はまだいません。</p>
-      <template v-if="ongoing.length">
-        <h3>選考中・内定（{{ ongoing.length }}名）</h3>
-        <ul>
-          <li v-for="a in ongoing" :key="a.candidateId">
-            <div>
-              <RouterLink :to="`/candidates/${a.candidateId}?from=job&jobId=${job.id}`">{{ a.name }}</RouterLink>
-              <p class="muted">{{ sourceLabel[a.source] }}・{{ applicationStatusLabel[a.status] }}</p>
-            </div>
-            <ElTag v-if="a.mustMet !== null" effect="plain">必須{{ must.length }}件中 {{ a.mustMet }}件を充足</ElTag>
-            <ElTag v-else type="info" effect="plain">判定待ち</ElTag>
-          </li>
-        </ul>
-      </template>
-      <template v-if="finished.length">
-        <h3>選考終了（{{ finished.length }}名）</h3>
-        <ul>
-          <li v-for="a in finished" :key="a.candidateId">
-            <RouterLink :to="`/candidates/${a.candidateId}?from=job&jobId=${job.id}`">{{ a.name }}</RouterLink>
-            <span class="muted">現在：{{ currentLabel(a.current) }}</span>
-          </li>
-        </ul>
-      </template>
-    </section>
-  </template>
+  <PageShell :title="job?.title ?? '求人'" :back="{ to: '/jobs', label: '求人一覧' }">
+    <template v-if="job" #badge>
+      <UBadge :color="job.status === 'open' ? 'success' : 'neutral'" variant="subtle">{{ jobStatusLabel[job.status] }}</UBadge>
+    </template>
+    <template v-if="job" #actions>
+      <UButton color="neutral" variant="outline" :icon="job.status === 'open' ? 'i-lucide-lock' : 'i-lucide-lock-open'" @click="toggleStatus(job)">
+        {{ job.status === 'open' ? '募集を終了' : '募集を再開' }}
+      </UButton>
+    </template>
+    <LoadError v-if="error" :message="error" @retry="load" />
+    <template v-if="job">
+      <UCard>
+        <p v-if="job.description" class="mb-3 whitespace-pre-wrap">{{ job.description }}</p>
+        <dl class="grid grid-cols-[3.5rem_1fr] gap-y-2 text-sm">
+          <dt class="font-semibold">必須</dt>
+          <dd class="flex flex-wrap gap-2">
+            <UBadge v-for="r in must" :key="r.id" variant="subtle" size="lg">{{ r.text }}</UBadge>
+          </dd>
+          <template v-if="want.length">
+            <dt class="font-semibold">歓迎</dt>
+            <dd class="flex flex-wrap gap-2">
+              <UBadge v-for="r in want" :key="r.id" color="neutral" variant="subtle" size="lg">{{ r.text }}</UBadge>
+            </dd>
+          </template>
+        </dl>
+      </UCard>
+      <RequirementSimulator :job="job" @updated="job = $event" />
+      <section class="applicants">
+        <h2 class="text-lg font-semibold">この求人の応募者<span class="font-normal text-muted">（{{ job.applicants.length }}名）</span></h2>
+        <p class="mb-3 text-sm text-muted">選考中は{{ job.activeCount }}名です。同時に選考できるのは{{ MAX_ACTIVE_PER_JOB }}名までです。</p>
+        <div class="grid items-start gap-4 lg:grid-cols-3">
+          <SectionCard v-for="l in lists" :key="l.title" :title="l.title" :count="`${l.people.length}名`" flush>
+            <p v-if="l.people.length === 0" class="px-5 py-4 text-sm text-muted">該当者はいません。</p>
+            <ul class="rows">
+              <li v-for="a in l.people" :key="a.candidateId" class="flex items-center gap-3">
+                <PersonAvatar :name="a.name" />
+                <div class="min-w-0">
+                  <RouterLink :to="`/candidates/${a.candidateId}?from=job&jobId=${job.id}`" class="link">{{ a.name }}</RouterLink>
+                  <p class="text-sm text-muted">{{ sourceLabel[a.source] }}・{{ applicationStatusLabel[a.status] }}</p>
+                  <p class="text-sm text-muted">
+                    <template v-if="a.mustMet !== null">必須{{ must.length }}件中 {{ a.mustMet }}件を充足</template>
+                    <template v-else>判定待ち</template>
+                  </p>
+                </div>
+              </li>
+            </ul>
+          </SectionCard>
+          <SectionCard title="選考終了" :count="`${finished.length}名`" flush>
+            <p v-if="finished.length === 0" class="px-5 py-4 text-sm text-muted">該当者はいません。</p>
+            <ul class="rows max-h-96 overflow-y-auto">
+              <li v-for="a in finished" :key="a.candidateId" class="flex items-center gap-3">
+                <PersonAvatar :name="a.name" />
+                <div class="min-w-0">
+                  <RouterLink :to="`/candidates/${a.candidateId}?from=job&jobId=${job.id}`" class="link">{{ a.name }}</RouterLink>
+                  <p class="text-sm text-muted">現在：{{ currentLabel(a.current) }}</p>
+                </div>
+              </li>
+            </ul>
+          </SectionCard>
+        </div>
+      </section>
+    </template>
+  </PageShell>
 </template>
-
-<style scoped>
-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 16px;
-}
-header h1 {
-  margin: 0;
-}
-.card + .card {
-  margin-top: 20px;
-}
-.description {
-  white-space: pre-wrap;
-}
-dl {
-  display: grid;
-  grid-template-columns: 56px 1fr;
-  margin: 12px 0 0;
-}
-dt {
-  grid-column: 1;
-  font-weight: 700;
-}
-dd {
-  grid-column: 2;
-  margin: 0;
-}
-h3 {
-  margin: 16px 0 0;
-  font-size: 15px;
-}
-ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-li:last-child {
-  border-bottom: 0;
-}
-li a {
-  font-weight: 700;
-}
-li p {
-  font-size: 14px;
-}
-</style>

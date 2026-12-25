@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ElButton, ElMessage, ElTag } from 'element-plus'
+import PageShell from '../components/PageShell.vue'
+import SectionCard from '../components/SectionCard.vue'
+import LoadError from '../components/LoadError.vue'
+import PersonAvatar from '../components/PersonAvatar.vue'
+import { useNotify } from '../notify'
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getCandidate, getJob, matchCandidate, type Application, type CandidateDetail } from '../api/client'
@@ -15,6 +19,7 @@ const error = ref('')
 const editing = ref(false)
 const matchingId = ref<number>()
 const router = useRouter()
+const notify = useNotify()
 const back = ref({ to: '/applicants', label: '応募者一覧' })
 
 async function load() {
@@ -51,7 +56,7 @@ async function match(a: Application) {
     const res = await getCandidate(id)
     if (id === props.id) candidate.value = res
   } catch (e) {
-    ElMessage.error((e as Error).message)
+    notify.error((e as Error).message)
   } finally {
     matchingId.value = undefined
   }
@@ -60,7 +65,7 @@ async function match(a: Application) {
 async function onSaved(saved: CandidateDetail) {
   candidate.value = saved
   editing.value = false
-  ElMessage.success('経歴の内容を確定しました。')
+  notify.success('経歴の内容を確定しました。')
   const waiting = saved.applications.find((a) => !isFinished(a.status) && a.items.length === 0)
   if (waiting) await match(waiting)
 }
@@ -74,130 +79,66 @@ watch(() => [props.from, props.jobId], loadBack, { immediate: true })
 </script>
 
 <template>
-  <nav class="breadcrumb" aria-label="パンくず">
-    <RouterLink :to="back.to">{{ back.label }}</RouterLink><template v-if="candidate"> › {{ candidate.name }}</template>
-  </nav>
-  <p v-if="error" class="card error" role="alert">
-    {{ error }} <ElButton size="small" @click="load">再読み込み</ElButton>
-  </p>
-  <template v-if="candidate">
-    <h1>
-      {{ candidate.name }}
-      <ElTag :type="candidate.confirmed ? 'success' : 'warning'">
+  <PageShell :title="candidate?.name ?? '応募者'" :back="back">
+    <template v-if="candidate" #badge>
+      <UBadge :color="candidate.confirmed ? 'success' : 'warning'" variant="subtle">
         {{ candidate.confirmed ? '確認済み' : 'AI・未確認' }}
-      </ElTag>
-    </h1>
-    <p class="current">現在の状況：<strong>{{ currentLabel(candidate.current) }}</strong></p>
-    <SameNameNotice v-if="candidate.sameNames.length" :candidate="candidate" @merged="onMerged" />
-    <div class="columns">
-      <section class="card">
-        <header>
-          <h2>経歴</h2>
-          <ElButton v-if="candidate.confirmed && !editing" @click="editing = true">経歴を修正</ElButton>
-        </header>
-        <template v-if="editing || !candidate.confirmed">
-          <p v-if="!candidate.confirmed" class="muted intro">
-            AIが読み取った内容です。職務経歴書と見比べて、必要なら直してから確定してください。
-          </p>
-          <ProfileForm :key="candidate.id" :candidate="candidate" @saved="onSaved" @cancel="editing = false" />
-        </template>
-        <template v-else>
-          <p v-if="candidate.summary" class="text">{{ candidate.summary }}</p>
-          <dl>
-            <dt>総経験</dt>
-            <dd>{{ candidate.totalMonths ? duration(candidate.totalMonths) : '不明' }}</dd>
-            <dt>スキル</dt>
-            <dd>{{ candidate.skills.join('、') || '記載なし' }}</dd>
-          </dl>
-          <p v-if="candidate.experiences.length === 0" class="muted">職務経歴の記載はありません。</p>
-          <ol>
-            <li v-for="(e, i) in candidate.experiences" :key="i">
-              <p class="muted period">
-                {{ periodLabel(e.startYm, e.endYm) }}
-              </p>
-              <strong>{{ e.company }}</strong><template v-if="e.role">・{{ e.role }}</template>
-              <p class="text">{{ e.description }}</p>
-            </li>
-          </ol>
-        </template>
-      </section>
-      <div class="applications">
-        <h2>応募の履歴（{{ candidate.applications.length }}件・新しい順）</h2>
-        <ApplicationCard
-          v-for="a in candidate.applications"
-          :key="a.id"
-          class="card"
-          :application="a"
-          :candidate="candidate"
-          :matching="matchingId === a.id"
-          @match="match(a)"
-          @updated="candidate = $event"
-        />
+      </UBadge>
+    </template>
+    <LoadError v-if="error" :message="error" @retry="load" />
+    <template v-if="candidate">
+      <p class="flex items-center gap-3">
+        <PersonAvatar :name="candidate.name" />
+        <span>現在の状況：<strong>{{ currentLabel(candidate.current) }}</strong></span>
+      </p>
+      <SameNameNotice v-if="candidate.sameNames.length" :candidate="candidate" @merged="onMerged" />
+      <div class="grid items-start gap-6 lg:grid-cols-2">
+        <SectionCard title="経歴">
+          <template #actions>
+            <UButton v-if="candidate.confirmed && !editing" color="neutral" variant="outline" size="sm" icon="i-lucide-pencil" @click="editing = true">
+              経歴を修正
+            </UButton>
+          </template>
+          <template v-if="editing || !candidate.confirmed">
+            <p v-if="!candidate.confirmed" class="mb-4 text-sm text-muted">
+              AIが読み取った内容です。職務経歴書と見比べて、必要なら直してから確定してください。
+            </p>
+            <ProfileForm :key="candidate.id" :candidate="candidate" @saved="onSaved" @cancel="editing = false" />
+          </template>
+          <template v-else>
+            <p v-if="candidate.summary" class="whitespace-pre-wrap">{{ candidate.summary }}</p>
+            <dl class="my-3 grid grid-cols-[4.5rem_1fr] gap-y-1">
+              <dt class="font-semibold">総経験</dt>
+              <dd>{{ candidate.totalMonths ? duration(candidate.totalMonths) : '不明' }}</dd>
+              <dt class="font-semibold">スキル</dt>
+              <dd class="flex flex-wrap gap-1.5">
+                <UBadge v-for="s in candidate.skills" :key="s" color="neutral" variant="subtle">{{ s }}</UBadge>
+                <span v-if="!candidate.skills.length">記載なし</span>
+              </dd>
+            </dl>
+            <p v-if="candidate.experiences.length === 0" class="text-muted">職務経歴の記載はありません。</p>
+            <ol>
+              <li v-for="(e, i) in candidate.experiences" :key="i" class="border-t border-default py-3.5">
+                <p class="text-sm text-muted">{{ periodLabel(e.startYm, e.endYm) }}</p>
+                <strong>{{ e.company }}</strong><template v-if="e.role">・{{ e.role }}</template>
+                <p class="whitespace-pre-wrap">{{ e.description }}</p>
+              </li>
+            </ol>
+          </template>
+        </SectionCard>
+        <div class="applications flex flex-col gap-4">
+          <h2 class="font-semibold">応募の履歴（{{ candidate.applications.length }}件・新しい順）</h2>
+          <ApplicationCard
+            v-for="a in candidate.applications"
+            :key="a.id"
+            :application="a"
+            :candidate="candidate"
+            :matching="matchingId === a.id"
+            @match="match(a)"
+            @updated="candidate = $event"
+          />
+        </div>
       </div>
-    </div>
-  </template>
+    </template>
+  </PageShell>
 </template>
-
-<style scoped>
-h1 .el-tag {
-  margin-left: 8px;
-  vertical-align: middle;
-}
-h1 {
-  margin-bottom: 4px;
-}
-.current {
-  margin-bottom: 20px;
-}
-.applications h2 {
-  margin: 0;
-}
-.columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
-  gap: 24px;
-  align-items: start;
-}
-.applications {
-  display: grid;
-  gap: 20px;
-}
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-header h2 {
-  margin: 0;
-}
-.intro {
-  margin-bottom: 16px;
-}
-.text {
-  white-space: pre-wrap;
-}
-dl {
-  display: grid;
-  grid-template-columns: 72px 1fr;
-  margin: 12px 0;
-}
-dt {
-  font-weight: 700;
-}
-dd {
-  margin: 0;
-}
-ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-li {
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-}
-.period {
-  font-size: 14px;
-}
-</style>

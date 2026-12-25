@@ -17,29 +17,12 @@ defineProps<{
 
 <template>
   <ul>
-    <li v-for="i in items" :key="i.requirementId">
+    <li v-for="i in items" :key="i.requirementId" class="flex items-start gap-3 py-1.5">
       <VerdictTag :verdict="i.verdict" />
-      <div>
-        <span v-if="i.kind" class="muted">{{ i.kind === 'must' ? '必須：' : '歓迎：' }}</span>{{ i.text }}
-        <p class="muted">{{ i.evidence ? `「${i.evidence}」` : '判断できる記載がありません。' }}<template v-if="i.period">（{{ i.period }}）</template></p>
+      <div class="text-sm">
+        <span v-if="i.kind" class="text-muted">{{ i.kind === 'must' ? '必須：' : '歓迎：' }}</span>{{ i.text }}
+        <p class="text-muted">{{ i.evidence ? `「${i.evidence}」` : '判断できる記載がありません。' }}<template v-if="i.period">（{{ i.period }}）</template></p>
       </div>
     </li>
   </ul>
 </template>
-
-<style scoped>
-ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 6px 0;
-}
-p {
-  font-size: 14px;
-}
-</style>

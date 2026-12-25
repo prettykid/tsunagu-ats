@@ -1,5 +1,15 @@
 {
   "extends": "@vue/tsconfig/tsconfig.dom.json",
-  "compilerOptions": { "types": ["vite/client"], "noEmit": true },
-  "include": ["src", "vite.config.ts"]
+  "compilerOptions": {
+    "types": [
+      "vite/client"
+    ],
+    "noEmit": true
+  },
+  "include": [
+    "src",
+    "vite.config.ts",
+    "auto-imports.d.ts",
+    "components.d.ts"
+  ]
 }

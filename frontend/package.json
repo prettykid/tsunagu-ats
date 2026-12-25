@@ -7,7 +7,9 @@
     "build": "vue-tsc --noEmit && vite build"
   },
   "dependencies": {
-    "element-plus": "^2.14.10",
+    "@iconify/vue": "^5.0.6",
+    "@nuxt/ui": "^4.13.3",
+    "tailwindcss": "^4.3.5",
     "vue": "^3.5.48",
     "vue-router": "^5.7.6"
   },

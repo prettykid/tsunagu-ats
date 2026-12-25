@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/prettykid/tsunagu-ats/backend/internal/store"
@@ -78,6 +79,7 @@ var (
 		{"リード", []string{"リード"}},
 		{"日本語", []string{"日本語"}},
 		{"AWS", []string{"AWS", "ECS", "EKS", "RDS", "Lambda"}},
+		{"Go", []string{"Go", "Golang"}},
 	}
 	negative = regexp.MustCompile(`未経験|経験はな|は学習を始めて|は担当していな`)
 )
@@ -93,10 +95,19 @@ func (Mock) match(_ context.Context, p store.Profile, reqs []store.Requirement) 
 func judge(p store.Profile, r store.Requirement) Judgement {
 	words := latinPattern.FindAllString(r.Text, 1)
 	for _, s := range synonyms {
-		if strings.Contains(r.Text, s.word) {
+		// 英語の語句は要件から取り出した1語と比べる。"MongoDB" を "Go" とみなさないようにする。
+		if latinPattern.MatchString(s.word) {
+			if len(words) > 0 && slices.ContainsFunc(s.any[:1], func(w string) bool { return strings.EqualFold(w, words[0]) }) {
+				words = s.any
+				break
+			}
+		} else if strings.Contains(r.Text, s.word) {
 			words = s.any
 			break
 		}
+	}
+	if len(words) == 1 && strings.EqualFold(words[0], "Golang") {
+		words = []string{"Go", "Golang"}
 	}
 	positive, against := "", ""
 	var hits []store.Experience
@@ -130,9 +141,14 @@ func judge(p store.Profile, r store.Requirement) Judgement {
 	return Judgement{r.ID, "met", positive}
 }
 
+// containsWord は大文字と小文字を区別しない。英語の語句は、別の単語の一部には一致させない。
 func containsWord(s string, words []string) bool {
 	for _, w := range words {
-		if strings.Contains(s, w) {
+		pattern := regexp.QuoteMeta(w)
+		if latinPattern.MatchString(w) {
+			pattern = `(^|[^A-Za-z])` + pattern + `($|[^A-Za-z])`
+		}
+		if regexp.MustCompile(`(?i)` + pattern).MatchString(s) {
 			return true
 		}
 	}

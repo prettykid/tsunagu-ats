@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ElAlert, ElButton, ElForm, ElFormItem, ElRadio, ElRadioGroup } from 'element-plus'
+import PageShell from '../components/PageShell.vue'
+import LoadError from '../components/LoadError.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -23,6 +24,15 @@ const loadError = ref('')
 const saving = ref(false)
 const openJobs = computed(() => jobs.value?.filter((j) => j.status === 'open') ?? [])
 const isFull = (j: Job) => j.activeCount >= MAX_ACTIVE_PER_JOB
+const jobOptions = computed(() =>
+  openJobs.value.map((j) => ({
+    value: j.id,
+    label: isFull(j) ? `${j.title}（選考中が上限の${MAX_ACTIVE_PER_JOB}名）` : j.title,
+    disabled: isFull(j),
+  })),
+)
+const sourceOptions = sources.map((s) => ({ value: s, label: sourceLabel[s] }))
+const sampleOptions = computed(() => ai.value?.samples.map((s) => ({ value: s.file, label: s.label, note: s.note })) ?? [])
 
 async function load() {
   loadError.value = ''
@@ -53,82 +63,32 @@ onMounted(load)
 </script>
 
 <template>
-  <nav class="breadcrumb" aria-label="パンくず"><RouterLink to="/applicants">応募者一覧</RouterLink> › 応募者を登録</nav>
-  <h1>応募者を登録</h1>
-  <p v-if="loadError" class="card error" role="alert">
-    {{ loadError }} <ElButton size="small" @click="load">再読み込み</ElButton>
-  </p>
-  <section v-if="ai && jobs" class="card">
-    <ElForm label-position="top" :disabled="saving" @submit.prevent="submit">
-      <ElFormItem label="応募先の求人" required>
-        <p v-if="openJobs.length === 0" class="muted">募集中の求人がありません。</p>
-        <ElRadioGroup v-model="jobId" class="stack">
-          <ElRadio v-for="j in openJobs" :key="j.id" :value="j.id" :disabled="isFull(j)">
-            {{ j.title }}<template v-if="isFull(j)">（選考中が上限の{{ MAX_ACTIVE_PER_JOB }}名）</template>
-          </ElRadio>
-        </ElRadioGroup>
-      </ElFormItem>
-      <ElFormItem label="応募経路" required>
-        <ElRadioGroup v-model="source">
-          <ElRadio v-for="s in sources" :key="s" :value="s">{{ sourceLabel[s] }}</ElRadio>
-        </ElRadioGroup>
-      </ElFormItem>
-      <ElFormItem label="職務経歴書（架空のサンプル）" required>
-        <ElRadioGroup v-model="sample" class="samples">
-          <div v-for="s in ai.samples" :key="s.file">
-            <ElRadio :value="s.file">{{ s.label }}</ElRadio>
-            <a :href="`/api/samples/${s.file}`" target="_blank" rel="noopener">PDFを見る</a>
-            <p class="muted">{{ s.note }}</p>
-          </div>
-        </ElRadioGroup>
-      </ElFormItem>
-      <ElAlert v-if="error" class="notice" type="error" :closable="false" :title="error" />
-      <ElButton type="primary" native-type="submit" :loading="saving" :disabled="!jobId || !sample">
-        {{ saving ? '経歴を読み取っています…' : '読み取って登録する' }}
-      </ElButton>
-    </ElForm>
-    <p class="muted hint">登録後に、読み取った内容を確認して確定します。</p>
-    <p class="muted hint">
-      <template v-if="aiMethod === 'keyword'">「語句の一致」を選択中のため、AIはPDFを読み取りません。あらかじめ用意した読み取り結果を使います。</template>
-      <template v-else-if="aiMethod === 'recorded'">以前にAIがPDFを読み取った結果を使います。</template>
-      <template v-else>AI（{{ ai.model }}）がPDFを読み取ります。</template>
-    </p>
-  </section>
+  <PageShell title="応募者を登録" :back="{ to: '/applicants', label: '応募者一覧' }">
+    <LoadError v-if="loadError" :message="loadError" @retry="load" />
+    <UCard v-if="ai && jobs" class="max-w-2xl">
+      <form class="flex flex-col gap-5" @submit.prevent="submit">
+        <p v-if="openJobs.length === 0" class="text-sm text-muted">募集中の求人がありません。</p>
+        <URadioGroup v-model="jobId" class="jobs" legend="応募先の求人" :items="jobOptions" :disabled="saving" required />
+        <URadioGroup v-model="source" legend="応募経路" :items="sourceOptions" orientation="horizontal" :disabled="saving" required />
+        <div>
+          <URadioGroup v-model="sample" class="samples" legend="職務経歴書（架空のサンプル）" :items="sampleOptions" :disabled="saving" variant="card" required>
+            <template #description="{ item }">
+              <span class="block">{{ item.note }}</span>
+              <a :href="`/api/samples/${item.value}`" target="_blank" rel="noopener" class="link text-sm" @click.stop>PDFを見る</a>
+            </template>
+          </URadioGroup>
+        </div>
+        <UAlert v-if="error" color="error" variant="subtle" :title="error" />
+        <UButton type="submit" class="self-start" icon="i-lucide-file-text" :loading="saving" :disabled="!jobId || !sample">
+          {{ saving ? '経歴を読み取っています…' : '読み取って登録する' }}
+        </UButton>
+      </form>
+      <p class="mt-4 text-sm text-muted">登録後に、読み取った内容を確認して確定します。</p>
+      <p class="text-sm text-muted">
+        <template v-if="aiMethod === 'keyword'">「語句の一致」を選択中のため、AIはPDFを読み取りません。あらかじめ用意した読み取り結果を使います。</template>
+        <template v-else-if="aiMethod === 'recorded'">以前にAIがPDFを読み取った結果を使います。</template>
+        <template v-else>AI（{{ ai.model }}）がPDFを読み取ります。</template>
+      </p>
+    </UCard>
+  </PageShell>
 </template>
-
-<style scoped>
-section {
-  max-width: 640px;
-}
-.stack,
-.samples {
-  display: grid;
-}
-.samples {
-  width: 100%;
-}
-.samples > div {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.samples > div:last-child {
-  border-bottom: 0;
-}
-/* ElRadioGroupが文字の大きさを0にするため、指定し直す */
-.samples a {
-  font-size: 14px;
-}
-.samples p {
-  margin: 0;
-  padding-left: 22px;
-  font-size: 14px;
-  line-height: 1.6;
-}
-.notice {
-  margin-bottom: 16px;
-}
-.hint {
-  margin-top: 12px;
-  font-size: 14px;
-}
-</style>

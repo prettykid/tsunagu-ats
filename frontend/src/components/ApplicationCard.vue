@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import { confirm } from '../confirm'
+import { useNotify } from '../notify'
 import { computed, ref } from 'vue'
 import { changeStatus, type Application, type ApplicationStatus, type CandidateDetail } from '../api/client'
 import { aiMethod, methodLabel, methodOf, modelLabel } from '../aiMethod'
@@ -37,6 +38,7 @@ const matchLabel = computed(() => {
 })
 
 const busy = ref(false)
+const notify = useNotify()
 const rejecting = ref<'pooled' | 'rejected'>()
 const reason = ref('')
 const error = ref('')
@@ -46,26 +48,23 @@ async function save(status: ApplicationStatus, text = '') {
   try {
     const saved = await changeStatus(props.application.id, status, text)
     rejecting.value = undefined
-    ElMessage.success(`選考状況を「${applicationStatusLabel[status]}」に変更しました。`)
+    notify.success(`選考状況を「${applicationStatusLabel[status]}」に変更しました。`)
     emit('updated', saved)
   } catch (e) {
     if (rejecting.value) error.value = (e as Error).message
-    else ElMessage.error((e as Error).message)
+    else notify.error((e as Error).message)
   } finally {
     busy.value = false
   }
 }
 
 async function advance(status: ApplicationStatus) {
-  try {
-    await ElMessageBox.confirm(
-      '前の選考状況には戻せません。',
-      `「${applicationStatusLabel[status]}」に進めますか？`,
-      { confirmButtonText: '進める', cancelButtonText: 'キャンセル' },
-    )
-  } catch {
-    return
-  }
+  const ok = await confirm({
+    title: `「${applicationStatusLabel[status]}」に進めますか？`,
+    message: '前の選考状況には戻せません。',
+    confirmLabel: '進める',
+  })
+  if (!ok) return
   await save(status)
 }
 
@@ -77,101 +76,71 @@ function openReject(status: 'pooled' | 'rejected') {
 </script>
 
 <template>
-  <section>
-    <header>
-      <h2>
-        <RouterLink :to="`/jobs/${application.jobId}`">{{ application.jobTitle }}</RouterLink>
-      </h2>
-      <ElTag :type="finished ? 'info' : 'primary'">{{ applicationStatusLabel[application.status] }}</ElTag>
+  <UCard class="application">
+    <header class="flex items-center justify-between gap-4">
+      <h3 class="font-semibold">
+        <RouterLink :to="`/jobs/${application.jobId}`" class="link">{{ application.jobTitle }}</RouterLink>
+      </h3>
+      <UBadge :color="finished ? 'neutral' : application.status === 'offer' ? 'success' : 'primary'" variant="subtle">
+        {{ applicationStatusLabel[application.status] }}
+      </UBadge>
     </header>
-    <p class="muted meta">
+    <p class="text-sm text-muted">
       応募経路：{{ sourceLabel[application.source] }}
       <template v-if="application.decidedOn">・決定：{{ yearMonth(application.decidedOn) }}</template>
     </p>
-    <p v-if="application.reason" class="reason">理由：{{ application.reason }}</p>
+    <p v-if="application.reason" class="whitespace-pre-wrap">理由：{{ application.reason }}</p>
 
-    <h3>この求人の要件に対する判定</h3>
-    <p v-if="matching" class="muted" role="status">判定しています…</p>
+    <h4 class="mt-4 mb-1 text-sm font-semibold">この求人の要件に対する判定</h4>
+    <p v-if="matching" class="text-sm text-muted" role="status">判定しています…</p>
     <template v-else-if="items.length">
       <EvidenceList :items="items" />
-      <p class="muted meta">判定方法：{{ modelLabel(application.model) }}</p>
+      <p class="text-sm text-muted">判定方法：{{ modelLabel(application.model) }}</p>
     </template>
-    <p v-else class="muted">{{ finished ? 'この応募には判定の記録がありません。' : 'まだ判定していません。' }}</p>
-    <ElButton v-if="matchLabel" class="match" :disabled="busy" @click="emit('match')">{{ matchLabel }}</ElButton>
+    <p v-else class="text-sm text-muted">{{ finished ? 'この応募には判定の記録がありません。' : 'まだ判定していません。' }}</p>
+    <UButton v-if="matchLabel" class="mt-2" variant="subtle" icon="i-lucide-refresh-cw" :disabled="busy" @click="emit('match')">
+      {{ matchLabel }}
+    </UButton>
 
     <template v-if="!finished">
-      <div class="actions">
-        <ElButton v-if="nextStatus" type="primary" :disabled="!confirmed || busy || matching" @click="advance(nextStatus)">
+      <div class="mt-4 mb-2 flex flex-wrap gap-2">
+        <UButton v-if="nextStatus" :disabled="!confirmed || busy || matching" @click="advance(nextStatus)">
           {{ applicationStatusLabel[nextStatus] }}に進める
-        </ElButton>
-        <ElButton :disabled="!confirmed || busy || matching" @click="openReject('pooled')">不採用（プールに残す）</ElButton>
-        <ElButton type="danger" plain :disabled="!confirmed || busy || matching" @click="openReject('rejected')">
+        </UButton>
+        <UButton color="neutral" variant="outline" :disabled="!confirmed || busy || matching" @click="openReject('pooled')">
+          不採用（プールに残す）
+        </UButton>
+        <UButton color="error" variant="soft" :disabled="!confirmed || busy || matching" @click="openReject('rejected')">
           不採用（プールに残さない）
-        </ElButton>
+        </UButton>
       </div>
-      <p class="muted meta">
+      <p class="text-sm text-muted">
         {{ confirmed ? '判定は参考情報です。合否は担当者が判断します。' : '経歴の内容を確定すると、選考を進められます。' }}
       </p>
     </template>
 
-    <ElDialog
-      :model-value="rejecting !== undefined"
+    <UModal
+      :open="rejecting !== undefined"
       :title="rejecting === 'pooled' ? '不採用（プールに残す）' : '不採用（プールに残さない）'"
-      width="min(520px, 92vw)"
-      @update:model-value="rejecting = undefined"
+      :description="
+        rejecting === 'pooled'
+          ? 'ほかの求人で選考中でなければ、今後の求人要件の試算対象になります。'
+          : '「プール対象外」に移り、今後の求人要件の試算対象から外れます。以前の応募でプールに残していた場合も外れます。'
+      "
+      @update:open="rejecting = undefined"
     >
-      <p class="note">
-        {{
-          rejecting === 'pooled'
-            ? 'ほかの求人で選考中でなければ、今後の求人要件の試算対象になります。'
-            : '「プール対象外」に移り、今後の求人要件の試算対象から外れます。以前の応募でプールに残していた場合も外れます。'
-        }}
-      </p>
-      <ElForm label-position="top" @submit.prevent="rejecting && save(rejecting, reason)">
-        <ElFormItem label="理由" required>
-          <ElInput v-model="reason" type="textarea" :rows="3" maxlength="500" />
-        </ElFormItem>
-        <ElAlert v-if="error" class="note" type="error" :closable="false" :title="error" />
-        <ElButton type="primary" native-type="submit" :loading="busy" :disabled="!reason.trim()">決定する</ElButton>
-        <ElButton :disabled="busy" @click="rejecting = undefined">キャンセル</ElButton>
-      </ElForm>
-    </ElDialog>
-  </section>
+      <template #body>
+        <form class="flex flex-col gap-4" @submit.prevent="rejecting && save(rejecting, reason)">
+          <UFormField label="理由" required>
+            <UTextarea v-model="reason" :rows="3" :maxlength="500" class="w-full" />
+          </UFormField>
+          <UAlert v-if="error" color="error" variant="subtle" :title="error" />
+          <div class="flex gap-2">
+            <UButton type="submit" :loading="busy" :disabled="!reason.trim()">決定する</UButton>
+            <UButton color="neutral" variant="outline" :disabled="busy" @click="rejecting = undefined">キャンセル</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
+  </UCard>
 </template>
-
-<style scoped>
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-h2 {
-  margin: 0;
-}
-h3 {
-  margin: 16px 0 4px;
-  font-size: 15px;
-}
-.meta {
-  font-size: 14px;
-}
-.reason {
-  white-space: pre-wrap;
-}
-.match {
-  margin-top: 8px;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0 8px;
-}
-.actions :deep(.el-button) {
-  margin-left: 0;
-}
-.note {
-  margin-bottom: 16px;
-}
-</style>

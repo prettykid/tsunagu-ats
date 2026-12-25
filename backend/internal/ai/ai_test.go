@@ -59,6 +59,25 @@ func TestOverlappingYears(t *testing.T) {
 	}
 }
 
+// 英字の大文字と小文字は区別せず、別の単語の一部には一致させないこと。
+func TestMockLatinWords(t *testing.T) {
+	tests := []struct{ requirement, description, want string }{
+		{"Goでの開発経験", "GOでAPIを開発。", "met"},
+		{"GOでの開発経験", "goでAPIを開発。", "met"},
+		{"Goでの開発経験", "golangでAPIを開発。", "met"},
+		{"Golangでの開発経験", "GoでAPIを開発。", "met"},
+		{"Goでの開発経験", "MongoDBとDjangoを利用。", "unknown"},
+		{"AWSの運用経験", "awsとecsを運用。", "met"},
+		{"Javaでの開発経験", "JavaScriptで画面を開発。", "unknown"},
+	}
+	for _, tt := range tests {
+		p := store.Profile{Experiences: []store.Experience{{Description: tt.description}}}
+		if got := judge(p, store.Requirement{Text: tt.requirement}); got.Verdict != tt.want {
+			t.Errorf("%s / %s: %+v", tt.requirement, tt.description, got)
+		}
+	}
+}
+
 func TestSanitize(t *testing.T) {
 	p := sanitize(Resume{Skills: []string{"Go", "go", " ", strings.Repeat("a", 51)}, Experiences: []Experience{
 		{Company: "A", StartYM: "2024年4月", Current: true},

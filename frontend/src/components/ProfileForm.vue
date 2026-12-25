@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ElAlert, ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
 import { computed, reactive, ref } from 'vue'
 import { confirmCandidate, type CandidateDetail, type Experience, type Profile } from '../api/client'
 
@@ -56,65 +55,33 @@ async function submit() {
 </script>
 
 <template>
-  <ElForm label-position="top" @submit.prevent="submit">
-    <ElFormItem label="氏名" required>
-      <ElInput v-model="form.name" maxlength="100" />
-    </ElFormItem>
-    <ElFormItem label="要約">
-      <ElInput v-model="form.summary" type="textarea" :rows="2" maxlength="2000" />
-    </ElFormItem>
-    <ElFormItem label="スキル（1行に1つ）">
-      <ElInput v-model="form.skills" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" />
-    </ElFormItem>
-    <fieldset v-for="(e, i) in form.experiences" :key="e.key">
-      <legend>経歴 {{ i + 1 }}</legend>
-      <div class="grid">
-        <ElFormItem label="会社名" required><ElInput v-model="e.company" maxlength="100" /></ElFormItem>
-        <ElFormItem label="役割"><ElInput v-model="e.role" maxlength="100" /></ElFormItem>
-        <ElFormItem label="開始年月"><ElInput v-model="e.startYm" placeholder="2024-04" maxlength="7" /></ElFormItem>
-        <ElFormItem label="終了年月（在職中は空欄）">
-          <ElInput v-model="e.endYm" placeholder="2024-04" maxlength="7" />
-        </ElFormItem>
+  <form class="flex flex-col gap-4" @submit.prevent="submit">
+    <UFormField label="氏名" required><UInput v-model="form.name" :maxlength="100" class="w-full" /></UFormField>
+    <UFormField label="要約"><UTextarea v-model="form.summary" :rows="2" :maxlength="2000" class="w-full" /></UFormField>
+    <UFormField label="スキル（1行に1つ）">
+      <UTextarea v-model="form.skills" :rows="2" :maxrows="8" autoresize class="w-full" />
+    </UFormField>
+    <fieldset v-for="(e, i) in form.experiences" :key="e.key" class="flex flex-col gap-3 rounded-lg border border-default p-4">
+      <legend class="px-1.5 text-sm font-semibold">経歴 {{ i + 1 }}</legend>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <UFormField label="会社名" required><UInput v-model="e.company" :maxlength="100" class="w-full" /></UFormField>
+        <UFormField label="役割"><UInput v-model="e.role" :maxlength="100" class="w-full" /></UFormField>
+        <UFormField label="開始年月"><UInput v-model="e.startYm" placeholder="2024-04" :maxlength="7" class="w-full" /></UFormField>
+        <UFormField label="終了年月（在職中は空欄）"><UInput v-model="e.endYm" placeholder="2024-04" :maxlength="7" class="w-full" /></UFormField>
       </div>
-      <ElFormItem label="業務内容">
-        <ElInput v-model="e.description" type="textarea" :rows="3" maxlength="2000" />
-      </ElFormItem>
-      <ElButton size="small" @click="form.experiences.splice(i, 1)">この経歴を削除</ElButton>
+      <UFormField label="業務内容"><UTextarea v-model="e.description" :rows="3" :maxlength="2000" class="w-full" /></UFormField>
+      <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-trash-2" class="self-start" @click="form.experiences.splice(i, 1)">
+        この経歴を削除
+      </UButton>
     </fieldset>
-    <div class="add"><ElButton @click="form.experiences.push(withKey(blank()))">経歴を追加</ElButton></div>
-    <ElAlert
-      v-if="discardsMatches"
-      class="notice"
-      type="warning"
-      :closable="false"
-      title="氏名以外を変更すると、この人の判定結果は破棄され、再照合が必要になります。"
-    />
-    <ElAlert v-if="error" class="notice" type="error" :closable="false" :title="error" />
-    <ElButton type="primary" native-type="submit" :loading="saving">内容を確定</ElButton>
-    <ElButton v-if="candidate.confirmed" :disabled="saving" @click="emit('cancel')">キャンセル</ElButton>
-  </ElForm>
+    <UButton color="neutral" variant="outline" icon="i-lucide-plus" class="self-start" @click="form.experiences.push(withKey(blank()))">
+      経歴を追加
+    </UButton>
+    <UAlert v-if="discardsMatches" color="warning" variant="subtle" title="氏名以外を変更すると、この人の判定結果は破棄され、再照合が必要になります。" />
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" />
+    <div class="flex gap-2">
+      <UButton type="submit" :loading="saving">内容を確定</UButton>
+      <UButton v-if="candidate.confirmed" color="neutral" variant="outline" :disabled="saving" @click="emit('cancel')">キャンセル</UButton>
+    </div>
+  </form>
 </template>
-
-<style scoped>
-fieldset {
-  margin: 0 0 16px;
-  padding: 12px 16px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-legend {
-  padding: 0 6px;
-  font-weight: 700;
-}
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 0 16px;
-}
-.add {
-  margin-bottom: 16px;
-}
-.notice {
-  margin-bottom: 16px;
-}
-</style>

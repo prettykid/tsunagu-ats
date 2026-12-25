@@ -1,93 +1,30 @@
-:root {
-  --el-color-primary: #1f5eff;
-  --el-color-primary-light-3: #628eff;
-  --el-color-primary-light-5: #8faeff;
-  --el-color-primary-light-7: #bccfff;
-  --el-color-primary-light-8: #d2dfff;
-  --el-color-primary-light-9: #e9efff;
-  --el-color-primary-dark-2: #194bcc;
-  --el-font-family: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
-  --text: #1c2330;
-  --muted: #5b6475;
-  --line: #e3e6eb;
-  --danger: #b42318;
+@import 'tailwindcss';
+@import '@nuxt/ui';
+
+@theme {
+  --font-sans: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: #f6f7f9;
-  color: var(--text);
-  font-family: var(--el-font-family);
-  line-height: 1.7;
-}
-
-h1 {
-  margin: 0 0 16px;
-  font-size: 28px;
-  line-height: 1.4;
-}
-
-h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
-p {
-  margin: 0;
-}
-
-.card {
-  padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-}
-
-.muted {
-  color: var(--muted);
-}
-
-.error {
-  margin-bottom: 16px;
-  color: var(--danger);
-}
-
-main a {
-  color: var(--el-color-primary);
-}
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-th,
-td {
-  padding: 12px 12px 12px 0;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: middle;
-}
-
-th {
-  color: var(--muted);
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.breadcrumb {
-  margin-bottom: 16px;
-  font-size: 14px;
+@layer components {
+  .data-table {
+    @apply w-full border-collapse text-sm;
+  }
+  .data-table th {
+    @apply border-b border-default px-4 py-3 text-left font-medium whitespace-nowrap text-muted;
+  }
+  .data-table td {
+    @apply border-b border-default px-4 py-3 align-middle;
+  }
+  .data-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .rows {
+    @apply divide-y divide-default;
+  }
+  .rows > li {
+    @apply px-5 py-3.5;
+  }
+  .link {
+    @apply font-semibold text-primary hover:underline;
+  }
 }

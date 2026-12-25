@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ElButton, ElMessage, ElMessageBox } from 'element-plus'
+import PageShell from '../components/PageShell.vue'
+import SectionCard from '../components/SectionCard.vue'
+import LoadError from '../components/LoadError.vue'
+import PersonAvatar from '../components/PersonAvatar.vue'
+import { confirm } from '../confirm'
+import { useNotify } from '../notify'
 import { onMounted, ref } from 'vue'
 import { listPool, removeFromPool, type PoolMember } from '../api/client'
 import { yearMonth } from '../labels'
@@ -7,6 +12,7 @@ import { yearMonth } from '../labels'
 const members = ref<PoolMember[]>()
 const limit = ref(0)
 const error = ref('')
+const notify = useNotify()
 
 async function load() {
   error.value = ''
@@ -20,20 +26,18 @@ async function load() {
 }
 
 async function remove(m: PoolMember) {
-  try {
-    await ElMessageBox.confirm(
-      '「プール対象外」に移り、今後の求人要件の試算対象から外れます。応募の履歴は残ります。この操作は取り消せません。',
-      `${m.name}さんをプールから削除しますか？`,
-      { confirmButtonText: '削除する', cancelButtonText: 'キャンセル', confirmButtonClass: 'el-button--danger', type: 'warning' },
-    )
-  } catch {
-    return
-  }
+  const ok = await confirm({
+    title: `${m.name}さんをプールから削除しますか？`,
+    message: '「プール対象外」に移り、今後の求人要件の試算対象から外れます。応募の履歴は残ります。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await removeFromPool(m.candidateId)
-    ElMessage.success('「プール対象外」に移しました。')
+    notify.success('「プール対象外」に移しました。')
   } catch (e) {
-    ElMessage.error((e as Error).message)
+    notify.error((e as Error).message)
   }
   await load()
 }
@@ -42,45 +46,39 @@ onMounted(load)
 </script>
 
 <template>
-  <h1>タレントプール</h1>
-  <p v-if="error" class="card error" role="alert">
-    {{ error }} <ElButton size="small" @click="load">再読み込み</ElButton>
-  </p>
-  <section v-if="members" class="card">
-    <h2>過去の応募者（{{ members.length }}名）</h2>
-    <p class="muted">求人要件シミュレーターの試算対象になる人です。選考中の人は表示しません。登録できるのは{{ limit }}名までです。</p>
-    <p v-if="members.length === 0">対象の人はまだいません。</p>
-    <div v-else class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>氏名</th><th>前回の応募</th><th>時期</th><th>前回の理由</th><th></th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="m in members" :key="m.candidateId">
-            <td class="nowrap">
-              <RouterLink :to="`/candidates/${m.candidateId}?from=pool`">{{ m.name }}</RouterLink>
-            </td>
-            <td>{{ m.lastJobTitle }}</td>
-            <td class="nowrap">{{ yearMonth(m.lastDecidedOn) }}</td>
-            <td>{{ m.lastReason }}</td>
-            <td class="nowrap">
-              <ElButton type="danger" plain size="small" @click="remove(m)">プールから削除</ElButton>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <PageShell title="タレントプール">
+    <LoadError v-if="error" :message="error" @retry="load" />
+    <SectionCard
+      v-if="members"
+      title="過去の応募者"
+      :count="`${members.length}名`"
+      :note="`求人要件シミュレーターの試算対象になる人です。選考中の人は表示しません。登録できるのは${limit}名までです。`"
+      flush
+    >
+      <p v-if="members.length === 0" class="px-5 py-4 text-sm text-muted">対象の人はまだいません。</p>
+      <div v-else class="overflow-x-auto">
+        <table class="data-table min-w-190">
+          <thead>
+            <tr><th>氏名</th><th>前回の応募</th><th>時期</th><th>前回の理由</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in members" :key="m.candidateId">
+              <td class="whitespace-nowrap">
+                <span class="flex items-center gap-3">
+                  <PersonAvatar :name="m.name" />
+                  <RouterLink :to="`/candidates/${m.candidateId}?from=pool`" class="link">{{ m.name }}</RouterLink>
+                </span>
+              </td>
+              <td>{{ m.lastJobTitle }}</td>
+              <td class="whitespace-nowrap">{{ yearMonth(m.lastDecidedOn) }}</td>
+              <td>{{ m.lastReason }}</td>
+              <td class="whitespace-nowrap">
+                <UButton color="error" variant="soft" size="sm" @click="remove(m)">プールから削除</UButton>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </SectionCard>
+  </PageShell>
 </template>
-
-<style scoped>
-table {
-  min-width: 760px;
-}
-.nowrap {
-  white-space: nowrap;
-}
-td a {
-  font-weight: 700;
-}
-</style>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ElAlert, ElButton, ElForm, ElFormItem, ElInput } from 'element-plus'
 import { reactive, ref } from 'vue'
 import { createJob, type JobDetail, type RequirementKind } from '../api/client'
 
@@ -34,31 +33,21 @@ async function submit() {
 </script>
 
 <template>
-  <ElForm label-position="top" :disabled="disabled" @submit.prevent="submit">
-    <ElFormItem label="職種名" required>
-      <ElInput v-model="form.title" maxlength="100" />
-    </ElFormItem>
-    <ElFormItem label="仕事内容">
-      <ElInput v-model="form.description" type="textarea" :rows="2" maxlength="2000" />
-    </ElFormItem>
-    <ElFormItem label="必須要件（1行に1つ）" required>
-      <ElInput v-model="form.must" type="textarea" :rows="3" />
-    </ElFormItem>
-    <ElFormItem label="歓迎要件（1行に1つ）">
-      <ElInput v-model="form.want" type="textarea" :rows="2" />
-    </ElFormItem>
-    <ElAlert v-if="error" class="notice" type="error" :closable="false" :title="error" />
-    <ElButton type="primary" native-type="submit" :loading="saving">登録する</ElButton>
-    <p class="muted hint">要件は必須と歓迎を合わせて6件までです。登録後は職種名、仕事内容、要件の文章を変更できません。</p>
-  </ElForm>
+  <form class="flex flex-col gap-4" @submit.prevent="submit">
+    <UFormField label="職種名" required>
+      <UInput v-model="form.title" :maxlength="100" :disabled="disabled" class="w-full" />
+    </UFormField>
+    <UFormField label="仕事内容">
+      <UTextarea v-model="form.description" :rows="2" :maxlength="2000" :disabled="disabled" class="w-full" />
+    </UFormField>
+    <UFormField label="必須要件（1行に1つ）" required>
+      <UTextarea v-model="form.must" :rows="3" :disabled="disabled" class="w-full" />
+    </UFormField>
+    <UFormField label="歓迎要件（1行に1つ）">
+      <UTextarea v-model="form.want" :rows="2" :disabled="disabled" class="w-full" />
+    </UFormField>
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" />
+    <UButton type="submit" class="self-start" icon="i-lucide-plus" :loading="saving" :disabled="disabled">登録する</UButton>
+    <p class="text-sm text-muted">要件は必須と歓迎を合わせて6件までです。登録後は職種名、仕事内容、要件の文章を変更できません。</p>
+  </form>
 </template>
-
-<style scoped>
-.notice {
-  margin-bottom: 16px;
-}
-.hint {
-  margin-top: 8px;
-  font-size: 14px;
-}
-</style>

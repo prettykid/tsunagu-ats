@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ElButton, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus'
+import SectionCard from '../components/SectionCard.vue'
+import LoadError from '../components/LoadError.vue'
+import PersonAvatar from '../components/PersonAvatar.vue'
+import { confirm } from '../confirm'
+import { useNotify } from '../notify'
 import { computed, ref, watch } from 'vue'
 import {
   addToSelection,
@@ -21,6 +25,7 @@ const mustIds = ref<number[]>([])
 const result = ref<Simulation>()
 const error = ref('')
 const busy = ref(false)
+const notify = useNotify()
 
 const savedIds = computed(() => props.job.requirements.filter((r) => r.kind === 'must').map((r) => r.id))
 const changed = computed(
@@ -37,19 +42,30 @@ const groups = computed(() => {
   const of = (category: SimulationCandidate['category']) =>
     result.value?.candidates.filter((c) => c.category === category) ?? []
   return [
-    { title: '必須をすべて満たす人', note: '', candidates: of('matched') },
-    { title: '確認が必要な人', note: '経歴に記載がなく、判断できない必須要件があります。', candidates: of('needs_check') },
+    { title: '必須要件を満たす人', note: '', candidates: of('matched') },
+    {
+      title: '必須要件に不明点がある人',
+      note: '不足はありませんが、経歴に記載がなく判断できない必須要件があります。',
+      candidates: of('needs_check'),
+    },
   ].filter((g) => g.candidates.length > 0)
 })
+/** 何を確認すればよいか分かるように、不明な必須要件を示す。 */
+const unknowns = (c: SimulationCandidate) =>
+  evidence(c.items)
+    .filter((i) => i.kind === 'must' && i.verdict === 'unknown')
+    .map((i) => i.text)
+    .join('、')
 /** 人数の合計が過去の応募者の総数と一致するように、内訳をすべて示す。 */
 const breakdown = computed(() => {
   if (!result.value) return []
   const { simulated, unevaluated } = result.value
+  const { current } = result.value
   return [
-    { label: '必須をすべて満たす', count: simulated.matched },
-    { label: '確認が必要', count: simulated.needsCheck },
-    { label: '満たさない必須がある', count: simulated.excluded },
-    { label: 'この求人とは未照合', count: unevaluated.length },
+    { label: '必須要件を満たす', count: simulated.matched, before: current.matched, icon: 'i-lucide-circle-check', color: 'text-success' },
+    { label: '必須要件に不明点がある', count: simulated.needsCheck, icon: 'i-lucide-circle-help', color: 'text-warning' },
+    { label: '必須要件に不足がある', count: simulated.excluded, icon: 'i-lucide-circle-x', color: 'text-error' },
+    { label: 'この求人とは未照合', count: unevaluated.length, icon: 'i-lucide-circle-dashed', color: 'text-muted' },
   ]
 })
 const total = computed(() => breakdown.value.reduce((sum, b) => sum + b.count, 0))
@@ -95,9 +111,9 @@ async function matchAll() {
       await matchCandidate(jobId, c.candidateId, method)
       if (jobId !== props.job.id) return
     }
-    ElMessage.success(`${targets.length}名を照合しました。`)
+    notify.success(`${targets.length}名を照合しました。`)
   } catch (e) {
-    ElMessage.error((e as Error).message)
+    notify.error((e as Error).message)
   } finally {
     progress.value = ''
     busy.value = false
@@ -106,22 +122,19 @@ async function matchAll() {
 }
 
 async function apply() {
-  try {
-    await ElMessageBox.confirm(
-      '要件の文章は変えず、必須と歓迎の区分だけを変更します。保存済みの判定はそのまま使えます。',
-      'この条件を求人に反映しますか？',
-      { confirmButtonText: '反映する', cancelButtonText: 'キャンセル' },
-    )
-  } catch {
-    return
-  }
+  const ok = await confirm({
+    title: 'この条件を求人に反映しますか？',
+    message: '要件の文章は変えず、必須と歓迎の区分だけを変更します。保存済みの判定はそのまま使えます。',
+    confirmLabel: '反映する',
+  })
+  if (!ok) return
   busy.value = true
   try {
     const saved = await setMustRequirements(props.job.id, mustIds.value)
-    ElMessage.success('求人の要件に反映しました。')
+    notify.success('求人の要件に反映しました。')
     emit('updated', saved)
   } catch (e) {
-    ElMessage.error((e as Error).message)
+    notify.error((e as Error).message)
   } finally {
     busy.value = false
   }
@@ -131,10 +144,10 @@ async function add(c: SimulationCandidate) {
   busy.value = true
   try {
     const saved = await addToSelection(props.job.id, c.candidateId)
-    ElMessage.success(`${c.name}さんを書類選考に追加しました。`)
+    notify.success(`${c.name}さんを書類選考に追加しました。`)
     emit('updated', saved)
   } catch (e) {
-    ElMessage.error((e as Error).message)
+    notify.error((e as Error).message)
   } finally {
     busy.value = false
   }
@@ -163,191 +176,94 @@ watch(
 </script>
 
 <template>
-  <section>
-    <h2>求人要件シミュレーター</h2>
-    <p class="muted">必須を歓迎に変えると、過去の応募者から何名が対象になるかを試算します。切り替えただけでは求人は変わりません。</p>
-    <p v-if="error" class="error" role="alert">{{ error }} <ElButton size="small" @click="run">再試行</ElButton></p>
+  <section class="simulator flex flex-col gap-4">
+    <div>
+      <h2 class="text-lg font-semibold">求人要件シミュレーター</h2>
+      <p class="text-sm text-muted">必須を歓迎に変えると、過去の応募者から何名が対象になるかを試算します。切り替えただけでは求人は変わりません。</p>
+    </div>
+    <LoadError v-if="error" :message="error" @retry="run" />
 
     <template v-if="result">
-      <div class="counts" aria-live="polite">
-        <p>
-          必須をすべて満たす過去の応募者
-          <strong>
-            <template v-if="changed">{{ result.current.matched }}名 → </template>
-            <span class="number">{{ result.simulated.matched }}</span>名
-          </strong>
-        </p>
-        <p class="muted breakdown">
-          ほかの求人に応募した {{ total }}名の内訳：<span v-for="b in breakdown" :key="b.label">{{ b.label }} {{ b.count }}名</span>
-        </p>
+      <div class="counts grid grid-cols-2 gap-3 lg:grid-cols-4" aria-live="polite">
+        <UCard v-for="(b, k) in breakdown" :key="b.label" :class="k === 0 ? 'matched ring-2 ring-primary' : ''" :ui="{ body: 'p-4 sm:p-4' }">
+          <p class="flex items-center gap-1.5 text-sm text-muted"><UIcon :name="b.icon" :class="['size-4 shrink-0', b.color]" />{{ b.label }}</p>
+          <p class="mt-1 text-base font-medium tabular-nums">
+            <span v-if="changed && b.before !== undefined" class="text-muted">{{ b.before }}名 → </span><span class="number text-3xl font-bold">{{ b.count }}</span>名
+          </p>
+        </UCard>
       </div>
-      <p v-if="result.unevaluated.length" class="rematch">
-        <ElButton type="primary" plain :loading="busy" @click="matchAll">未照合の{{ result.unevaluated.length }}名を照合する（{{ methodLabel[aiMethod] }}）</ElButton>
-        <span class="muted" role="status">{{ progress || '照合すると、上の人数に加わります。' }}</span>
+      <p class="breakdown text-sm text-muted">ほかの求人に応募した {{ total }}名の内訳です。</p>
+      <p v-if="result.unevaluated.length" class="flex flex-wrap items-center gap-3 text-sm">
+        <UButton variant="subtle" icon="i-lucide-refresh-cw" :loading="busy" @click="matchAll">
+          未照合の{{ result.unevaluated.length }}名を照合する（{{ methodLabel[aiMethod] }}）
+        </UButton>
+        <span class="text-muted" role="status">{{ progress || '照合すると、上の人数に加わります。' }}</span>
       </p>
 
-      <ul class="requirements">
-        <li v-for="r in rows" :key="r.id">
-          <span class="text">{{ r.text }}</span>
-          <ElRadioGroup
-            :model-value="r.must"
-            :aria-label="r.text"
-            size="small"
-            @update:model-value="setMust(r.id, $event as boolean)"
-          >
-            <ElRadioButton :value="true">必須</ElRadioButton>
-            <ElRadioButton :value="false" :disabled="r.must && mustIds.length === 1">歓迎</ElRadioButton>
-          </ElRadioGroup>
-          <span class="effect">
-            <template v-if="r.effect && r.effect.matchedIfRelaxed !== null">
-              歓迎にすると {{ r.effect.matchedIfRelaxed }}名
-              <ElTag v-if="r.effect.largest" size="small">影響が最大</ElTag>
-            </template>
-          </span>
-        </li>
-      </ul>
-      <div class="actions">
-        <ElButton type="primary" :disabled="!changed" :loading="busy" @click="apply">この条件を求人に反映</ElButton>
-        <ElButton :disabled="!changed || busy" @click="reset">元に戻す</ElButton>
-      </div>
-
-      <p v-if="groups.length === 0" class="muted">この条件に合う過去の応募者はいません。</p>
-      <p v-else-if="addDisabledReason" class="muted">{{ addDisabledReason }}</p>
-      <div v-for="g in groups" :key="g.title" class="group">
-        <h3>{{ g.title }}（{{ g.candidates.length }}名）</h3>
-        <p v-if="g.note" class="muted">{{ g.note }}</p>
-        <ul>
-          <li v-for="c in g.candidates" :key="c.candidateId">
-            <div class="person">
+      <div class="grid items-start gap-6 lg:grid-cols-[5fr_6fr]">
+        <SectionCard title="要件" flush>
+          <ul class="requirements rows">
+            <li v-for="r in rows" :key="r.id" class="flex items-center justify-between gap-4">
               <div>
-                <RouterLink :to="`/candidates/${c.candidateId}?from=job&jobId=${job.id}`">{{ c.name }}</RouterLink>
-                <ElTag v-if="c.isNew" type="success" size="small" effect="dark">新たに対象</ElTag>
-                <p class="muted">
-                  前回：{{ c.lastJobTitle }}・{{ yearMonth(c.lastDecidedOn) }}　{{ c.lastReason }}
+                <p class="font-medium">{{ r.text }}</p>
+                <p v-if="r.effect && r.effect.matchedIfRelaxed !== null" class="effect mt-0.5 flex items-center gap-2 text-sm text-muted">
+                  歓迎にすると {{ r.effect.matchedIfRelaxed }}名
+                  <UBadge v-if="r.effect.largest" size="sm" variant="subtle">影響が最大</UBadge>
                 </p>
               </div>
-              <ElButton :disabled="busy || addDisabledReason !== ''" @click="add(c)">選考に追加</ElButton>
-            </div>
-            <details>
-              <summary>根拠を見る</summary>
-              <EvidenceList :items="evidence(c.items)" />
-              <p class="muted method">判定方法：{{ modelLabel(c.model) }}</p>
-            </details>
-          </li>
-        </ul>
-      </div>
-      <div v-if="result.unevaluated.length" class="group">
-        <h3>この求人とは未照合の人（{{ result.unevaluated.length }}名）</h3>
-        <p class="muted">ほかの求人に応募した人で、この求人の要件とはまだ照合していません。</p>
-        <ul>
-          <li v-for="c in result.unevaluated" :key="c.candidateId" class="person">
-            <div>
-              <RouterLink :to="`/candidates/${c.candidateId}?from=job&jobId=${job.id}`">{{ c.name }}</RouterLink>
-              <p class="muted">前回：{{ c.lastJobTitle }}・{{ yearMonth(c.lastDecidedOn) }}　{{ c.lastReason }}</p>
-            </div>
-          </li>
-        </ul>
+              <UFieldGroup size="sm" :aria-label="r.text" role="group">
+                <UButton :color="r.must ? 'primary' : 'neutral'" :variant="r.must ? 'solid' : 'outline'" :aria-pressed="r.must" @click="r.must || setMust(r.id, true)">必須</UButton>
+                <UButton :color="r.must ? 'neutral' : 'primary'" :variant="r.must ? 'outline' : 'solid'" :aria-pressed="!r.must" :disabled="r.must && mustIds.length === 1" @click="r.must && setMust(r.id, false)">歓迎</UButton>
+              </UFieldGroup>
+            </li>
+          </ul>
+          <div class="flex flex-wrap gap-2 border-t border-default px-5 py-4">
+            <UButton icon="i-lucide-check" :disabled="!changed" :loading="busy" @click="apply">この条件を求人に反映</UButton>
+            <UButton color="neutral" variant="ghost" :disabled="!changed || busy" @click="reset">元に戻す</UButton>
+          </div>
+        </SectionCard>
+
+        <div class="flex flex-col gap-4">
+          <p v-if="groups.length === 0" class="text-sm text-muted">この条件に合う過去の応募者はいません。</p>
+          <p v-else-if="addDisabledReason" class="text-sm text-muted">{{ addDisabledReason }}</p>
+          <SectionCard v-for="g in groups" :key="g.title" class="group-card" :title="g.title" :count="`${g.candidates.length}名`" :note="g.note" flush>
+            <ul class="rows">
+              <li v-for="c in g.candidates" :key="c.candidateId" class="person">
+                <div class="flex flex-wrap items-center gap-3">
+                  <PersonAvatar :name="c.name" />
+                  <div class="min-w-0 flex-1">
+                    <p class="flex items-center gap-2">
+                      <RouterLink :to="`/candidates/${c.candidateId}?from=job&jobId=${job.id}`" class="link">{{ c.name }}</RouterLink>
+                      <UBadge v-if="c.isNew" color="success" variant="subtle" size="sm">新たに対象</UBadge>
+                    </p>
+                    <p v-if="c.category === 'needs_check'" class="text-sm font-medium text-amber-700">不明：{{ unknowns(c) }}</p>
+                    <p class="text-sm text-muted">前回：{{ c.lastJobTitle }}・{{ yearMonth(c.lastDecidedOn) }}　{{ c.lastReason }}</p>
+                  </div>
+                  <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-user-plus" :disabled="busy || addDisabledReason !== ''" @click="add(c)">
+                    選考に追加
+                  </UButton>
+                </div>
+                <details class="mt-1 pl-12">
+                  <summary class="w-fit cursor-pointer text-sm text-primary">根拠を見る</summary>
+                  <EvidenceList :items="evidence(c.items)" />
+                  <p class="text-sm text-muted">判定方法：{{ modelLabel(c.model) }}</p>
+                </details>
+              </li>
+            </ul>
+          </SectionCard>
+          <SectionCard v-if="result.unevaluated.length" title="この求人とは未照合の人" :count="`${result.unevaluated.length}名`" note="ほかの求人に応募した人で、この求人の要件とはまだ照合していません。" flush>
+            <ul class="rows">
+              <li v-for="c in result.unevaluated" :key="c.candidateId" class="flex items-center gap-3">
+                <PersonAvatar :name="c.name" />
+                <div>
+                  <RouterLink :to="`/candidates/${c.candidateId}?from=job&jobId=${job.id}`" class="link">{{ c.name }}</RouterLink>
+                  <p class="text-sm text-muted">前回：{{ c.lastJobTitle }}・{{ yearMonth(c.lastDecidedOn) }}　{{ c.lastReason }}</p>
+                </div>
+              </li>
+            </ul>
+          </SectionCard>
+        </div>
       </div>
     </template>
   </section>
 </template>
-
-<style scoped>
-section {
-  border-color: var(--el-color-primary);
-}
-ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-h3 {
-  margin: 0;
-  font-size: 15px;
-}
-.counts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 24px;
-  margin: 12px 0;
-}
-.rematch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 16px;
-  font-size: 14px;
-}
-.breakdown {
-  font-size: 14px;
-}
-.breakdown span + span::before {
-  content: '・';
-}
-.number {
-  color: var(--el-color-primary);
-  font-size: 32px;
-}
-.requirements li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 210px;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-.effect {
-  font-size: 14px;
-}
-.method {
-  font-size: 14px;
-}
-.actions {
-  padding: 14px 0 20px;
-  border-top: 1px solid var(--line);
-}
-.group {
-  margin-top: 16px;
-}
-.group > ul > li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.group > ul > li:last-child {
-  border-bottom: 0;
-}
-.person {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.person a {
-  margin-right: 8px;
-  font-weight: 700;
-}
-.person p {
-  font-size: 14px;
-}
-summary {
-  width: fit-content;
-  color: var(--el-color-primary);
-  font-size: 14px;
-  cursor: pointer;
-}
-@media (max-width: 720px) {
-  .requirements li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .effect {
-    grid-column: 1 / -1;
-  }
-  .person {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-  }
-}
-</style>

@@ -60,7 +60,7 @@ AIに任せるのは、職務経歴書の読み取りと、要件ごとの判定
 
 | 部分 | 技術 |
 | --- | --- |
-| 画面 | Vue 3、TypeScript、Element Plus |
+| 画面 | Vue 3、TypeScript、Nuxt UI、Tailwind CSS |
 | API | Go、Echo |
 | DB | MySQL 8.4 |
 | AI | Gemini API |
